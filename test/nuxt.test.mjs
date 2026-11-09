@@ -87,3 +87,14 @@ test('a web-only event without a Node response is ignored', () => {
   const event = { web: { request: { url: '/', headers: {} } } }
   assert.doesNotThrow(() => middleware(event))
 })
+
+test('a read-only `handled` (h3 >= 1.15) still redirects', () => {
+  const [event, res] = fakeEvent('/', { 'accept-language': 'zh' })
+  // h3 1.15 defines `handled` as a getter over the response, with no setter;
+  // throwing there used to surface as a 500 on Cloudflare.
+  Object.defineProperty(event, 'handled', { get: () => res.ended })
+  assert.doesNotThrow(() => middleware(event))
+  assert.equal(res.statusCode, 307)
+  assert.equal(res.headers.location, '/zh/dashboard')
+  assert.equal(res.ended, true)
+})

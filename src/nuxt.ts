@@ -148,9 +148,9 @@ const DEFAULT_IGNORE = /^\/(?:_nuxt|__nuxt|api)(?=[/._]|$)|\.[^/]+$/
  * export default createLocaleServerMiddleware(i18n, { landingPath })
  * ```
  *
- * Needs the Node response (`event.node.res`), which the `node-server`, `bun`
- * and prerender runtimes all provide. On a web-only runtime it returns
- * without doing anything.
+ * Needs a Node-style response (`event.node.res`). Nitro supplies one on every
+ * runtime, including web-only ones like Cloudflare, where it wraps the fetch
+ * `Response` — so the redirect works there too.
  */
 export function createLocaleServerMiddleware<
   L extends string,
@@ -182,6 +182,13 @@ export function createLocaleServerMiddleware<
     response.setHeader('location', `${target}${queryAt === -1 ? '' : url.slice(queryAt)}`)
     response.setHeader('vary', 'Accept-Language')
     response.end()
-    event.handled = true
+    // h3 >= 1.15 defines `handled` as a read-only getter over the response.
+    // Assigning throws, and on a web runtime (Cloudflare) that error replaces
+    // the redirect with a 500. The ended response already stops the chain.
+    try {
+      event.handled = true
+    } catch {
+      // Read-only: `response.end()` already marked the event handled.
+    }
   }
 }
