@@ -338,7 +338,7 @@ import { i18n, landingPath } from '~/i18n'
 export default createLocaleServerMiddleware(i18n, { landingPath })
 ```
 
-自带：已带语言的路径放行、`/en/zh/home` 收敛、前缀大小写纠正、补前缀、`Vary: Accept-Language`，并跳过 `/_nuxt`、`/__nuxt`、`/api` 和带扩展名的路径（可用 `ignore` 覆盖）。默认 `307`，需要 CDN 缓存就传 `status: 308`。依赖 `event.node.res`，`node-server` / `bun` / 预渲染运行时都有。
+自带：已带语言的路径放行、`/en/zh/home` 收敛、前缀大小写纠正、补前缀、`Vary: Accept-Language`，并跳过 `/_nuxt`、`/__nuxt`、`/api` 和带扩展名的路径（可用 `ignore` 覆盖）。默认 `307`，需要 CDN 缓存就传 `status: 308`。依赖 `event.node.res`，Nitro 在每个运行时都会提供（包括 Cloudflare 这种 web-only 运行时）。
 
 页面 head 也一次生成：
 
