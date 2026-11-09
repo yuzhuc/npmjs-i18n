@@ -1,0 +1,53 @@
+name: Build and Upload to Releases CI
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      # The repo builds readable on purpose; only the shipped artifact is
+      # minified. `--ignore-scripts` keeps prepack from rebuilding a readable
+      # dist over the minified one.
+      - name: Minify the distributable
+        run: npm run build:protected
+
+      - name: Package into the npm tarball
+        run: npm pack --ignore-scripts
+
+      - name: Create Release and upload assets
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.sha }}
+          name: Build ${{ github.sha }}
+          files: |
+            *.tgz
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

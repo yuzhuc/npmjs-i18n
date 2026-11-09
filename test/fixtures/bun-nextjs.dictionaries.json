@@ -1,0 +1,79 @@
+{
+  "en": {
+    "site": {
+      "title": {
+        "home": "Home",
+        "dashboard": "Dashboard"
+      },
+      "description": {
+        "home": "Welcome to my personal homepage",
+        "dashboard": "Welcome to my dashboard"
+      },
+      "notFound": {
+        "title": "This page could not be found",
+        "description": "The link may be broken or the page may have been moved.",
+        "back": "Go to dashboard"
+      }
+    },
+    "home": {
+      "greeting": "Hello, {name}!",
+      "intro": "Welcome to my website"
+    },
+    "dashboard": {
+      "greeting": "Dashboard",
+      "intro": "Welcome to my dashboard"
+    }
+  },
+  "zh": {
+    "site": {
+      "dashboard": "仪表盘",
+      "home": "首页",
+      "title": {
+        "home": "首页",
+        "dashboard": "仪表板"
+      },
+      "description": {
+        "home": "欢迎来到我的个人主页",
+        "dashboard": "欢迎来到我的仪表板"
+      },
+      "notFound": {
+        "title": "页面未找到",
+        "description": "链接可能已失效，或页面已被移动。",
+        "back": "返回仪表盘"
+      }
+    },
+    "home": {
+      "greeting": "你好，{name}！",
+      "intro": "欢迎来到我的网站"
+    },
+    "dashboard": {
+      "greeting": "仪表板",
+      "intro": "欢迎来到我的仪表板"
+    }
+  },
+  "ja": {
+    "site": {
+      "title": {
+        "home": "Home",
+        "dashboard": "Dashboard"
+      },
+      "description": {
+        "home": "Welcome to my personal homepage",
+        "dashboard": "Welcome to my dashboard"
+      },
+      "notFound": {
+        "title": "ページが見つかりません",
+        "description": "リンクが切れているか、ページが移動した可能性があります。",
+        "back": "ダッシュボードへ"
+      }
+    },
+    "home": {
+      "greeting": "Hello, {name}!",
+      "intro": "Welcome to my website"
+    },
+    "dashboard": {
+      "greeting": "Dashboard",
+      "intro": "Welcome to my dashboard"
+    }
+  }
+}

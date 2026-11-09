@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Packed tarballs
+*.tgz
+
+
+# Logs / editor
+*.log
+.DS_Store
