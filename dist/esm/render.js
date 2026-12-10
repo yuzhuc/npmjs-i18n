@@ -1,1 +1,79 @@
-import{LOCALE_COOKIE as g,readLocaleCookie as h,withTrailingSlash as x,writeLocaleCookie as m}from"./routing.js";function P(r,e={}){const n=e.param??"locale";return r.locales.map(o=>({[n]:o}))}function p(r){const e=r.startsWith("/")?r:`/${r}`;return e==="/"?"":e.replace(/\/+$/,"")}function S(r,e,n={}){const o=n.landingPath===void 0?"":p(n.landingPath),t=[];for(const c of r.locales)for(const l of e){const i=l==="/"?o:p(l);t.push(x(`/${c}${i}`,n.trailingSlash))}return t}function L(r,e){return e!=null&&r.hasLocale(e)?e:null}function d(r,e,n={}){const o=e==="ssg"||e==="isr"||e==="ppr";return{mode:e,dynamicParams:e==="isr",params:o?P(r,n):[],routes:o?S(r,n.paths??["/"],n):[],resolveLocale:o?t=>L(r,t):t=>r.resolveLocale(t)}}function v(r,e={}){return d(r,"ssg",e)}function C(r,e={}){return d(r,"isr",e)}function $(r,e){return L(r,e)}function w(r,e={}){return d(r,"ppr",e)}function O(r,e={}){const n=e.cookie??g,o=e.locale??(typeof document>"u"?void 0:h(document.cookie,n));let t=r.resolveLocale(o);const c=new Set,l=new Map;function i(a){const s=r.resolveLocale(a);if(s!==t){t=s,e.persist!==!1&&m(s,{name:n});for(const f of c)f()}}return{getLocale:()=>t,setLocale:i,subscribe(a){return c.add(a),()=>c.delete(a)},t:(a,s,f)=>{let u=l.get(t);return u===void 0&&(u=r.createTranslator(t),l.set(t,u)),u(a,s,f)}}}export{C as createIsrPlan,O as createLocaleStore,w as createPprPlan,d as createRenderPlan,v as createSsgPlan,$ as isrLocale,P as localeParams,S as localeRoutes,L as staticLocale};
+import { LOCALE_COOKIE, negotiateLocale, normalizeLanding, readLocaleCookie, withTrailingSlash, writeLocaleCookie, } from './routing.js';
+export function localeParams(i18n, options = {}) {
+    const param = options.param ?? 'locale';
+    return i18n.locales.map((locale) => ({ [param]: locale }));
+}
+export function localeRoutes(i18n, paths, options = {}) {
+    const landing = options.landingPath === undefined ? '' : normalizeLanding(options.landingPath);
+    const routes = [];
+    const bareDefault = options.strategy === 'as-needed';
+    for (const locale of i18n.locales) {
+        for (const path of paths) {
+            const suffix = path === '/' ? landing : normalizeLanding(path);
+            const route = bareDefault && locale === i18n.defaultLocale
+                ? suffix === '' ? '/' : suffix
+                : `/${locale}${suffix}`;
+            routes.push(withTrailingSlash(route, options.trailingSlash));
+        }
+    }
+    return routes;
+}
+export function staticLocale(i18n, raw) {
+    return raw != null && i18n.hasLocale(raw) ? raw : null;
+}
+export function createRenderPlan(i18n, mode, options = {}) {
+    const prerendered = mode === 'ssg' || mode === 'isr' || mode === 'ppr';
+    return {
+        mode,
+        dynamicParams: (mode === 'isr'),
+        params: prerendered ? localeParams(i18n, options) : [],
+        routes: prerendered ? localeRoutes(i18n, options.paths ?? ['/'], options) : [],
+        resolveLocale: prerendered
+            ? (raw) => staticLocale(i18n, raw)
+            : (raw) => i18n.resolveLocale(raw),
+    };
+}
+export function createSsgPlan(i18n, options = {}) {
+    return createRenderPlan(i18n, 'ssg', options);
+}
+export function createIsrPlan(i18n, options = {}) {
+    return createRenderPlan(i18n, 'isr', options);
+}
+export function createPprPlan(i18n, options = {}) {
+    return createRenderPlan(i18n, 'ppr', options);
+}
+function browserLanguages() {
+    if (typeof navigator === 'undefined')
+        return null;
+    return navigator.languages.length > 0 ? navigator.languages.join(',') : navigator.language;
+}
+export function createLocaleStore(i18n, options = {}) {
+    const cookie = options.cookie ?? LOCALE_COOKIE;
+    const stored = options.locale ??
+        (typeof document === 'undefined' ? undefined : readLocaleCookie(document.cookie, cookie));
+    const detected = stored ?? (options.detect === true ? negotiateLocale(i18n, browserLanguages()) : undefined);
+    let current = i18n.resolveLocale(detected);
+    const listeners = new Set();
+    function setLocale(locale) {
+        const resolved = i18n.resolveLocale(locale);
+        if (resolved === current)
+            return;
+        current = resolved;
+        if (options.persist !== false)
+            writeLocaleCookie(resolved, { name: cookie });
+        for (const listener of listeners)
+            listener();
+    }
+    return {
+        getLocale: () => current,
+        setLocale,
+        subscribe(listener) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+        t: ((key, values, translateOptions) => {
+            const translate = i18n.createTranslator(current);
+            return translate(key, values, translateOptions);
+        }),
+    };
+}

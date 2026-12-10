@@ -1,5 +1,5 @@
 import type { I18n, MessagesByLocale } from './core.js';
-import { type HreflangMap, type OgLocaleMap, type TrailingSlash } from './seo.js';
+import { type DomainSeoOptions, type HreflangMap, type OgLocaleMap, type TrailingSlash } from './seo.js';
 export type HeadMeta = {
     name?: string;
     property?: string;
@@ -36,7 +36,7 @@ export type LocaleHeadInput<L extends string> = {
         alternateName?: string;
     };
     jsonLd?: unknown[];
-};
+} & DomainSeoOptions<L>;
 export type LocaleHeadOutput = {
     htmlAttrs: {
         lang: string;

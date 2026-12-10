@@ -1,1 +1,23 @@
-async function n(r,e="locale"){const t=r!==null&&typeof r=="object"&&"then"in r?await r:r;let o=t?.[e];if(o===void 0&&e!=="locale"&&(o=t?.locale),Array.isArray(o)&&(o=o[0]),typeof o!="string"||o.length===0)throw new Error(`[i18n] missing "${e}" route param; expected app/[${e}]/\u2026 structure.`);return o}function s(r,e="locale"){if(r!==null&&typeof r=="object"&&"then"in r)throw new Error(`[i18n] "${e}" is a Promise here; await it first or use resolveLocaleParam().`);const i=r;let t=typeof r=="string"?r:i?.[e];if(t===void 0&&e!=="locale"&&(t=i?.locale),Array.isArray(t)&&(t=t[0]),typeof t!="string"||t.length===0)throw new Error(`[i18n] missing "${e}" route param; expected app/[${e}]/\u2026 structure.`);return t}export{s as assertLocaleParam,n as resolveLocaleParam};
+function readParam(params, paramName) {
+    let raw = params?.[paramName];
+    if (raw === undefined && paramName !== 'locale')
+        raw = params?.locale;
+    if (Array.isArray(raw))
+        raw = raw[0];
+    if (typeof raw !== 'string' || raw.length === 0) {
+        throw new Error(`[i18n] missing "${paramName}" route param; expected app/[${paramName}]/… structure.`);
+    }
+    return raw;
+}
+export async function resolveLocaleParam(value, paramName = 'locale') {
+    const awaited = value !== null && typeof value === 'object' && 'then' in value ? await value : value;
+    return readParam(awaited, paramName);
+}
+export function assertLocaleParam(value, paramName = 'locale') {
+    if (value !== null && typeof value === 'object' && 'then' in value) {
+        throw new Error(`[i18n] "${paramName}" is a Promise here; await it first or use resolveLocaleParam().`);
+    }
+    if (typeof value === 'string')
+        return readParam({ [paramName]: value }, paramName);
+    return readParam(value, paramName);
+}

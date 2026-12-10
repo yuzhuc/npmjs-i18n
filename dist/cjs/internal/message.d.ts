@@ -4,6 +4,11 @@ type RenderOptions = {
     pound?: number;
     timeZone?: string;
 };
+export declare function matchBrace(text: string, start: number): number;
+export declare function readBranches(body: string): Array<{
+    name: string;
+    text: string;
+}> | null;
 export declare function stripQuoted(template: string): string;
 export declare function renderIcu(template: string, resolve: Resolver, locale: string, options?: RenderOptions): string;
 export declare function looksLikeIcu(template: string): boolean;

@@ -1,1 +1,197 @@
-const I={short:{year:"numeric",month:"numeric",day:"numeric"},medium:{year:"numeric",month:"short",day:"numeric"},long:{year:"numeric",month:"long",day:"numeric"},full:{weekday:"long",year:"numeric",month:"long",day:"numeric"}},c=e=>e instanceof Date?e:new Date(e),f=e=>!Number.isNaN(e.getTime()),p=new Map,D=new Map,N=new Map,w=new Map;function h(e,o,t){const n=`${e}|${o}|${t.timeZone??""}`;let r=p.get(n);return r===void 0&&(r=new Intl.DateTimeFormat(e,t),p.set(n,r)),r}function Z(e,o,t="medium",n={}){const r=c(e);return f(r)?t==="relative"?F(r,o):h(o,`d:${t}`,{...I[t],...n.timeZone===void 0?{}:{timeZone:n.timeZone}}).format(r):""}function S(e,o,t="medium",n={}){const r=c(e);return f(r)?h(o,`t:${t}`,{timeStyle:t,...n.timeZone===void 0?{}:{timeZone:n.timeZone}}).format(r):""}function b(e,o,t="medium",n={}){const r=c(e);return f(r)?h(o,`dt:${t}`,{dateStyle:t,timeStyle:t,...n.timeZone===void 0?{}:{timeZone:n.timeZone}}).format(r):""}function F(e,o,t=Date.now()){const n=c(e),r=t instanceof Date?t.getTime():t;if(!f(n)||!Number.isFinite(r))return"";const a=Math.trunc((r-n.getTime())/1e3),i=Math.abs(a),u=a<0?1:-1,y=Math.floor(i/60),l=Math.floor(y/60),s=Math.floor(l/24),g=Math.floor(s/30),x=Math.floor(s/365);let m=N.get(o);return m===void 0&&(m=new Intl.RelativeTimeFormat(o,{numeric:"auto"}),N.set(o,m)),i<60?m.format(u*i,"second"):y<60?m.format(u*y,"minute"):l<24?m.format(u*l,"hour"):s<30?m.format(u*s,"day"):g<12?m.format(u*g,"month"):m.format(u*x,"year")}const M=new Map;function k(e,o,t="language"){const n=`${o}|${t}`;let r=M.get(n);if(r===void 0){try{r=new Intl.DisplayNames(o,{type:t})}catch{r=null}M.set(n,r)}if(r===null)return e;try{return r.of(e)??e}catch{return e}}const O=[["years","year"],["months","month"],["weeks","week"],["days","day"],["hours","hour"],["minutes","minute"],["seconds","second"],["milliseconds","millisecond"],["microseconds","microsecond"],["nanoseconds","nanosecond"]],T=new Map;function U(e,o){let t=T.get(o);if(t===void 0){const r=Intl.DurationFormat;try{t=r===void 0?null:new r(o,{style:"long"})}catch{t=null}T.set(o,t)}if(t!==null)return t.format(e);const n=[];for(const[r,a]of O){const i=e[r];i!==void 0&&n.push(d(i,o,"decimal",{style:"unit",unit:a,unitDisplay:"long"}))}return $(n,o,"unit")}function $(e,o,t="conjunction"){const n=`${o}|${t}`;let r=w.get(n);return r===void 0&&(r=new Intl.ListFormat(o,{style:"long",type:t}),w.set(n,r)),r.format(e)}const v={decimal:{},currency:{style:"currency",currency:"USD"},percent:{style:"percent"}};function d(e,o,t="decimal",n){const r={...v[t],...n},a=`${o}|${t}|${JSON.stringify(r)}`;let i=D.get(a);return i===void 0&&(i=new Intl.NumberFormat(o,r),D.set(a,i)),i.format(e)}function R(e,o,t="USD"){return d(e,o,"currency",{currency:t})}function _(e,o){return d(e,o,"decimal",{notation:"compact",compactDisplay:"short"})}function A(e,o={}){return{date:(t,n)=>Z(t,e,n,o),time:(t,n)=>S(t,e,n,o),dateTime:(t,n)=>b(t,e,n,o),relativeDate:(t,n)=>F(t,e,n),list:(t,n)=>$(t,e,n),localeName:(t,n)=>k(t,e,n),duration:t=>U(t,e),number:(t,n,r)=>d(t,e,n,r),currency:(t,n)=>R(t,e,n),compact:t=>_(t,e)}}export{A as createFormatter,_ as formatCompactNumber,R as formatCurrency,Z as formatDate,b as formatDateTime,U as formatDuration,$ as formatList,k as formatLocaleName,d as formatNumber,F as formatRelativeDate,S as formatTime};
+const DATE_OPTIONS = {
+    short: { year: 'numeric', month: 'numeric', day: 'numeric' },
+    medium: { year: 'numeric', month: 'short', day: 'numeric' },
+    long: { year: 'numeric', month: 'long', day: 'numeric' },
+    full: { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' },
+};
+const toDate = (value) => value instanceof Date ? value : new Date(value);
+const isValid = (date) => !Number.isNaN(date.getTime());
+const dateFormats = new Map();
+const numberFormats = new Map();
+const relativeFormats = new Map();
+const listFormats = new Map();
+const FORMAT_CACHE_LIMIT = 200;
+function dateTimeFormat(locale, key, options) {
+    const cacheKey = `${locale}|${key}|${options.timeZone ?? ''}`;
+    let format = dateFormats.get(cacheKey);
+    if (format === undefined) {
+        format = new Intl.DateTimeFormat(locale, options);
+        if (dateFormats.size >= FORMAT_CACHE_LIMIT)
+            dateFormats.clear();
+        dateFormats.set(cacheKey, format);
+    }
+    return format;
+}
+export function formatDate(value, locale, format = 'medium', options = {}) {
+    const date = toDate(value);
+    if (!isValid(date))
+        return '';
+    if (format === 'relative')
+        return formatRelativeDate(date, locale);
+    return dateTimeFormat(locale, `d:${format}`, {
+        ...DATE_OPTIONS[format],
+        ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
+    }).format(date);
+}
+export function formatTime(value, locale, format = 'medium', options = {}) {
+    const date = toDate(value);
+    if (!isValid(date))
+        return '';
+    return dateTimeFormat(locale, `t:${format}`, {
+        timeStyle: format,
+        ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
+    }).format(date);
+}
+export function formatDateTime(value, locale, format = 'medium', options = {}) {
+    const date = toDate(value);
+    if (!isValid(date))
+        return '';
+    return dateTimeFormat(locale, `dt:${format}`, {
+        dateStyle: format,
+        timeStyle: format,
+        ...(options.timeZone === undefined ? {} : { timeZone: options.timeZone }),
+    }).format(date);
+}
+export function formatRelativeDate(date, locale, now = Date.now()) {
+    const target = toDate(date);
+    const reference = now instanceof Date ? now.getTime() : now;
+    if (!isValid(target) || !Number.isFinite(reference))
+        return '';
+    const seconds = Math.trunc((reference - target.getTime()) / 1000);
+    const magnitude = Math.abs(seconds);
+    const direction = seconds < 0 ? 1 : -1;
+    const minutes = Math.floor(magnitude / 60);
+    const hours = Math.floor(minutes / 60);
+    const days = Math.floor(hours / 24);
+    const months = Math.floor(days / 30);
+    const years = Math.floor(days / 365);
+    let rtf = relativeFormats.get(locale);
+    if (rtf === undefined) {
+        rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+        if (relativeFormats.size >= FORMAT_CACHE_LIMIT)
+            relativeFormats.clear();
+        relativeFormats.set(locale, rtf);
+    }
+    if (magnitude < 60)
+        return rtf.format(direction * magnitude, 'second');
+    if (minutes < 60)
+        return rtf.format(direction * minutes, 'minute');
+    if (hours < 24)
+        return rtf.format(direction * hours, 'hour');
+    if (days < 30)
+        return rtf.format(direction * days, 'day');
+    if (months < 12)
+        return rtf.format(direction * months, 'month');
+    return rtf.format(direction * years, 'year');
+}
+const displayNames = new Map();
+export function formatLocaleName(code, inLocale, type = 'language') {
+    const key = `${inLocale}|${type}`;
+    let names = displayNames.get(key);
+    if (names === undefined) {
+        try {
+            names = new Intl.DisplayNames(inLocale, { type });
+        }
+        catch {
+            names = null;
+        }
+        if (displayNames.size >= FORMAT_CACHE_LIMIT)
+            displayNames.clear();
+        displayNames.set(key, names);
+    }
+    if (names === null)
+        return code;
+    try {
+        return names.of(code) ?? code;
+    }
+    catch {
+        return code;
+    }
+}
+const DURATION_UNITS = [
+    ['years', 'year'],
+    ['months', 'month'],
+    ['weeks', 'week'],
+    ['days', 'day'],
+    ['hours', 'hour'],
+    ['minutes', 'minute'],
+    ['seconds', 'second'],
+    ['milliseconds', 'millisecond'],
+    ['microseconds', 'microsecond'],
+    ['nanoseconds', 'nanosecond'],
+];
+const durationFormats = new Map();
+export function formatDuration(duration, locale) {
+    let formatter = durationFormats.get(locale);
+    if (formatter === undefined) {
+        const Factory = Intl
+            .DurationFormat;
+        try {
+            formatter = Factory === undefined ? null : new Factory(locale, { style: 'long' });
+        }
+        catch {
+            formatter = null;
+        }
+        if (durationFormats.size >= FORMAT_CACHE_LIMIT)
+            durationFormats.clear();
+        durationFormats.set(locale, formatter);
+    }
+    if (formatter !== null)
+        return formatter.format(duration);
+    const parts = [];
+    for (const [field, unit] of DURATION_UNITS) {
+        const value = duration[field];
+        if (value === undefined)
+            continue;
+        parts.push(formatNumber(value, locale, 'decimal', { style: 'unit', unit, unitDisplay: 'long' }));
+    }
+    return formatList(parts, locale, 'unit');
+}
+export function formatList(items, locale, type = 'conjunction') {
+    const key = `${locale}|${type}`;
+    let formatter = listFormats.get(key);
+    if (formatter === undefined) {
+        formatter = new Intl.ListFormat(locale, { style: 'long', type });
+        if (listFormats.size >= FORMAT_CACHE_LIMIT)
+            listFormats.clear();
+        listFormats.set(key, formatter);
+    }
+    return formatter.format(items);
+}
+const NUMBER_OPTIONS = {
+    decimal: {},
+    currency: { style: 'currency', currency: 'USD' },
+    percent: { style: 'percent' },
+};
+export function formatNumber(value, locale, format = 'decimal', options) {
+    const merged = { ...NUMBER_OPTIONS[format], ...options };
+    const key = options === undefined ? `${locale}|${format}` : `${locale}|${format}|${JSON.stringify(merged)}`;
+    let formatter = numberFormats.get(key);
+    if (formatter === undefined) {
+        formatter = new Intl.NumberFormat(locale, merged);
+        if (numberFormats.size >= FORMAT_CACHE_LIMIT)
+            numberFormats.clear();
+        numberFormats.set(key, formatter);
+    }
+    return formatter.format(value);
+}
+export function formatCurrency(value, locale, currency = 'USD') {
+    return formatNumber(value, locale, 'currency', { currency });
+}
+export function formatCompactNumber(value, locale) {
+    return formatNumber(value, locale, 'decimal', { notation: 'compact', compactDisplay: 'short' });
+}
+export function createFormatter(locale, options = {}) {
+    return {
+        date: (value, format) => formatDate(value, locale, format, options),
+        time: (value, format) => formatTime(value, locale, format, options),
+        dateTime: (value, format) => formatDateTime(value, locale, format, options),
+        relativeDate: (value, now) => formatRelativeDate(value, locale, now),
+        list: (items, type) => formatList(items, locale, type),
+        localeName: (code, type) => formatLocaleName(code, locale, type),
+        duration: (duration) => formatDuration(duration, locale),
+        number: (value, format, numberOptions) => formatNumber(value, locale, format, numberOptions),
+        currency: (value, currency) => formatCurrency(value, locale, currency),
+        compact: (value) => formatCompactNumber(value, locale),
+    };
+}

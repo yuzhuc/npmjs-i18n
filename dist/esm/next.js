@@ -1,1 +1,101 @@
-import{resolveLocaleParam as s}from"./internal/params.js";import{localeParams as d}from"./render.js";import{LOCALE_COOKIE as f,planLocaleRedirect as m,readLocaleCookie as p}from"./routing.js";import{buildPageMetadata as L}from"./seo.js";function S(e,a={}){return()=>d(e,a)}async function k(e,a,t={}){const r=await s(e,t.param??"locale"),c=a.resolveLocale(r),n=a.getMessages(c);return{locale:c,t:h(a,c),dictionary:n,dict:n}}const g=new WeakMap;function h(e,a){const t=e.createTranslator;let r=g.get(e);r===void 0&&(r=new Map,g.set(e,r));let c=r.get(a);return c===void 0&&(c=t.call(e,a),r.set(a,c)),c}async function v(e,a,t={}){return a.resolveLocale(await s(e,t.param??"locale"))}async function I(e,a,t={}){const r=await s(e,t.param??"locale");return a.hasLocale(r)?r:null}async function O(e,a,t){const r=await s(a,t.param??"locale");if(t.strict===!0&&!e.hasLocale(r))return{};const c=e.resolveLocale(r),n=e.getMessages(c),l=t.build?.({locale:c,t:e.createTranslator(c),dictionary:n});return L(e,{locale:c,path:t.path,baseUrl:t.baseUrl,siteName:t.siteName,image:t.image,ogLocaleMap:t.ogLocaleMap,hreflangMap:t.hreflangMap,trailingSlash:t.trailingSlash,title:l?.title,description:l?.description})}const w=/^\/(?:_next|api)(?=[/._]|$)|\.[^/]+$/;function R(e,a={}){const t=a.cookie??f,r=a.ignore??w,c=a.status??307;return function(l){const o=new URL(l.url);if(r.test(o.pathname))return;const i=m(e,o.pathname,l.headers.get("accept-language"),{preference:p(l.headers.get("cookie"),t),landingPath:a.landingPath,trailingSlash:a.trailingSlash});if(i===null)return;const u=new URL(`${i}${o.search}`,o).toString();return new Response(null,{status:c,headers:{location:u,vary:"Accept-Language"}})}}export{R as createLocaleMiddleware,k as getI18n,v as getI18nLocale,I as getI18nLocaleOrNull,S as i18nStaticParams,O as localeMetadata};
+import { resolveLocaleParam } from './internal/params.js';
+import { localeParams } from './render.js';
+import { LOCALE_COOKIE, normalizeLocalePath, planDomainRedirect, planLocaleRedirect, readLocaleCookie, serializeLocaleCookie, stripLocale, } from './routing.js';
+import { buildPageMetadata, } from './seo.js';
+export function i18nStaticParams(i18n, options = {}) {
+    return () => localeParams(i18n, options);
+}
+export async function getI18n(params, i18n, options = {}) {
+    const raw = await resolveLocaleParam(params, options.param ?? 'locale');
+    const locale = i18n.resolveLocale(raw);
+    const dictionary = i18n.getMessages(locale);
+    return {
+        locale,
+        t: i18n.createTranslator(locale),
+        dictionary,
+    };
+}
+export async function getI18nLocale(params, i18n, options = {}) {
+    return i18n.resolveLocale(await resolveLocaleParam(params, options.param ?? 'locale'));
+}
+export async function getI18nLocaleOrNull(params, i18n, options = {}) {
+    const raw = await resolveLocaleParam(params, options.param ?? 'locale');
+    return i18n.hasLocale(raw) ? raw : null;
+}
+export async function localeMetadata(i18n, params, options) {
+    const raw = await resolveLocaleParam(params, options.param ?? 'locale');
+    if (options.strict === true && !i18n.hasLocale(raw))
+        return {};
+    const locale = i18n.resolveLocale(raw);
+    const dictionary = i18n.getMessages(locale);
+    const strings = options.build?.({
+        locale,
+        t: i18n.createTranslator(locale),
+        dictionary,
+    });
+    return buildPageMetadata(i18n, {
+        locale,
+        path: options.path,
+        baseUrl: options.baseUrl,
+        siteName: options.siteName,
+        image: options.image,
+        ogLocaleMap: options.ogLocaleMap,
+        hreflangMap: options.hreflangMap,
+        trailingSlash: options.trailingSlash,
+        domains: options.domains,
+        protocol: options.protocol,
+        strategy: options.strategy,
+        title: strings?.title,
+        description: strings?.description,
+    });
+}
+const DEFAULT_IGNORE = /^\/(?:_next|api)(?=[/._]|$)|\.[^/]+$/;
+export function createLocaleMiddleware(i18n, options = {}) {
+    const cookie = options.cookie ?? LOCALE_COOKIE;
+    const ignore = options.ignore ?? DEFAULT_IGNORE;
+    const status = options.status ?? 307;
+    return function localeMiddleware(request) {
+        const url = new URL(request.url);
+        if (ignore.test(url.pathname))
+            return;
+        const acceptLanguage = request.headers.get('accept-language');
+        const preference = readLocaleCookie(request.headers.get('cookie'), cookie);
+        if (options.domains !== undefined) {
+            const crossHost = planDomainRedirect(i18n, url.hostname, url.pathname, acceptLanguage, {
+                preference,
+                domains: options.domains,
+                protocol: options.protocol,
+            });
+            if (crossHost !== null)
+                return redirect(`${crossHost}${url.search}`, status);
+        }
+        const target = planLocaleRedirect(i18n, url.pathname, acceptLanguage, {
+            preference,
+            landingPath: options.landingPath,
+            trailingSlash: options.trailingSlash,
+            strategy: options.strategy,
+        });
+        if (target === null)
+            return;
+        const location = new URL(`${target}${url.search}`, url).toString();
+        const negotiated = stripLocale(i18n, url.pathname) === null &&
+            normalizeLocalePath(i18n, url.pathname) === null;
+        return redirect(location, status, options.setCookie !== false && negotiated
+            ? serializeLocaleCookie(stripLocale(i18n, target)?.locale ?? i18n.defaultLocale, {
+                name: cookie,
+                secure: options.secure ?? url.protocol === 'https:',
+            })
+            : undefined);
+    };
+}
+function redirect(location, status, setCookie) {
+    return new Response(null, {
+        status,
+        headers: {
+            location,
+            vary: 'Accept-Language, Cookie',
+            'cache-control': 'no-store',
+            ...(setCookie === undefined ? {} : { 'set-cookie': setCookie }),
+        },
+    });
+}

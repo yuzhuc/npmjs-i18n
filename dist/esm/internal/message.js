@@ -1,1 +1,353 @@
-import{pluralCategory as C,selectPluralForm as O}from"./plural.js";const S=/\{\s*([A-Za-z0-9_.-]+)\s*(?:,\s*([A-Za-z]+)\s*)?(?:,\s*)?/,m="\0";function F(n,e){const t=n[e+1];return t==="{"||t==="}"||t==="#"}function M(n){const e=[];let t="";for(let r=0;r<n.length;r++){const s=n[r];if(s!=="'"){t+=s;continue}if(n[r+1]==="'"){t+="'",r++;continue}if(F(n,r)){const c=n.indexOf("'",r+1);if(c!==-1){e.push(n.slice(r+1,c).replace(/''/g,"'")),t+=`${m}${e.length-1}${m}`,r=c;continue}}t+=s}return{text:t,literals:e}}const D=new RegExp(`${m}(\\d+)${m}`,"g");function L(n,e){return e.length===0?n:n.replace(D,(t,r)=>e[Number(r)]??"")}function w(n,e){let t=0;for(let r=e;r<n.length;r++){const s=n[r];if(s==="{")t++;else if(s==="}"&&(t--,t===0))return r}return-1}function x(n){const e=[];let t=0;for(;t<n.length;){for(;t<n.length&&/\s/.test(n[t]);)t++;if(t>=n.length)break;const r=/^([A-Za-z0-9_*=]+)\s*/.exec(n.slice(t));if(r===null||(t+=r[0].length,n[t]!=="{"))return null;const s=w(n,t);if(s===-1)return null;e.push({name:r[1],text:n.slice(t+1,s)}),t=s+1}return e.length>0?e:null}function T(n,e){if(e===void 0)return n;const t=n.indexOf("#");if(t===-1)return n;const r=String(e);let s=n.slice(0,t)+r,c=t+1;for(let i=n.indexOf("#",c);i!==-1;i=n.indexOf("#",c))s+=n.slice(c,i)+r,c=i+1;return s+n.slice(c)}function _(n){if(n==="integer")return{maximumFractionDigits:0};if(n==="percent")return{style:"percent"};const e=/(?:^|::)currency\/([A-Za-z]{3})\b/.exec(n)?.[1];return n==="currency"||e!==void 0?{style:"currency",currency:(e??"USD").toUpperCase()}:n.includes("compact")?{notation:"compact",compactDisplay:n.includes("long")?"long":"short"}:{}}const y=new Map,$=new Map;function I(n,e){const t=`${n}|${e}`;let r=y.get(t);return r===void 0&&(r=new Intl.NumberFormat(n,_(e)),y.set(t,r)),r}function z(n,e,t,r){const s=`${n}|${e}|${t}|${r??""}`;let c=$.get(s);return c===void 0&&(c=new Intl.DateTimeFormat(n,R(e,t,r)),$.set(s,c)),c}const P=new Set(["short","medium","long","full"]);function R(n,e,t){const r=P.has(e)?e:"medium";return n==="date"?{dateStyle:r,...t===void 0?{}:{timeZone:t}}:{timeStyle:r,...t===void 0?{}:{timeZone:t}}}function g(n){const e=[];let t=0;for(;t<n.length;){const r=n.indexOf("{",t);if(r===-1){e.push({kind:"text",value:n.slice(t)});break}r>t&&e.push({kind:"text",value:n.slice(t,r)});const s=S.exec(n.slice(r)),c=w(n,r);if(s===null||c===-1){e.push({kind:"raw",value:n.slice(r)});break}const[,i,o]=s,u=n.slice(r,c+1),f=n.slice(r+s[0].length,c);if(o===void 0){e.push({kind:"arg",name:i,raw:u}),t=c+1;continue}const a=o.toLowerCase();if(a==="plural"||a==="selectordinal"){const l=B(f);if(l===null)e.push({kind:"raw",value:u});else{const h=new Map,p=new Map;let k;for(const d of l.branches)d.name.startsWith("=")?p.set(d.name,d):h.set(d.name,d),d.name==="other"&&(k=d);e.push({kind:"plural",name:i,ordinal:a==="selectordinal",offset:l.offset,byCategory:h,exact:p,other:k,hasExact:p.size>0})}t=c+1;continue}if(a==="select"){const l=x(f);e.push(l===null?{kind:"raw",value:u}:{kind:"select",name:i,raw:u,branches:l.map(h=>({name:h.name,nodes:g(h.text)}))}),t=c+1;continue}if(a==="number"||a==="date"||a==="time"){e.push({kind:"format",name:i,type:a,style:f.trim(),raw:u}),t=c+1;continue}e.push({kind:"raw",value:u}),t=c+1}return e}function B(n){const e=/^\s*offset:\s*(\d+)\s*/.exec(n),t=e===null?n:n.slice(e[0].length),r=x(t);return r===null?null:{offset:e===null?0:Number(e[1]),branches:r.map(s=>({name:s.name,nodes:g(s.text)}))}}function b(n,e,t,r,s){let c="";for(const i of n)switch(i.kind){case"text":c+=T(i.value,r);break;case"raw":c+=i.value;break;case"arg":{const o=e(i.name);c+=o===void 0?i.raw:String(o);break}case"format":{const o=e(i.name);if(o===void 0)c+=i.raw;else if(i.type==="number")c+=I(t,i.style).format(Number(o));else{const u=o instanceof Date?o:new Date(o);c+=z(t,i.type,i.style,s).format(u)}break}case"plural":{const o=Number(e(i.name)??0);let u=i.hasExact?i.exact.get(`=${o}`):void 0,f=o;if(u===void 0){const a=C(t,o-i.offset,i.ordinal);u=i.byCategory.get(a)??i.other,f=o-i.offset}u!==void 0&&(c+=b(u.nodes,e,t,f,s));break}case"select":{const o=String(e(i.name)??""),u=i.branches.find(f=>f.name===o)??i.branches.find(f=>f.name==="other");c+=u===void 0?i.raw:b(u.nodes,e,t,r,s);break}}return c}const A=new Map;function E(n){let e=A.get(n);if(e===void 0){const{text:t,literals:r}=M(n);e={text:t,literals:r,nodes:g(t)},A.set(n,e)}return e}function W(n){return E(n).text}function Q(n,e,t,r){const s=E(n);return L(b(s.nodes,e,t,r?.pound,r?.timeZone),s.literals)}const U=/\{[A-Za-z0-9_.-]+\s*,\s*(plural|select|selectordinal|number|date|time)\s*[,}]/i,N=new Map;function Z(n){let e=N.get(n);return e===void 0&&(e=U.test(n),N.set(n,e)),e}function H(n){if(n===void 0||n instanceof Date)return;const e=typeof n=="number"?n:Number(n);return Number.isFinite(e)?e:void 0}function Y(n,e,t,r){if(e?.count===void 0&&t?.count===void 0&&n.indexOf("{")===-1&&n.indexOf("'")===-1)return n;const s=t?.count,c=s===void 0?u=>e!==void 0&&u in e?e[u]:void 0:u=>e!==void 0&&u in e?e[u]:u==="count"?s:void 0,i=s??H(e?.count),o=i===void 0||Z(n)?n:O(n,i,r);return Q(o,c,t?.locale??r,t?.timeZone===void 0?void 0:{timeZone:t.timeZone})}export{Z as looksLikeIcu,Q as renderIcu,Y as renderMessage,W as stripQuoted};
+import { pluralCategory, selectPluralForm } from './plural.js';
+import { formatRelativeDate } from '../format.js';
+const BRACE_OPEN = /\{\s*([A-Za-z0-9_.-]+)\s*(?:,\s*([A-Za-z]+)\s*)?(?:,\s*)?/;
+const LITERAL = '\u0000';
+function opensQuote(text, index) {
+    const next = text[index + 1];
+    return next === '{' || next === '}' || next === '#';
+}
+function protectQuotes(template) {
+    const literals = [];
+    let out = '';
+    for (let i = 0; i < template.length; i++) {
+        const char = template[i];
+        if (char !== "'") {
+            out += char;
+            continue;
+        }
+        if (template[i + 1] === "'") {
+            out += "'";
+            i++;
+            continue;
+        }
+        if (opensQuote(template, i)) {
+            const close = template.indexOf("'", i + 1);
+            if (close !== -1) {
+                literals.push(template.slice(i + 1, close).replace(/''/g, "'"));
+                out += `${LITERAL}${literals.length - 1}${LITERAL}`;
+                i = close;
+                continue;
+            }
+        }
+        out += char;
+    }
+    return { text: out, literals };
+}
+const LITERAL_PATTERN = new RegExp(`${LITERAL}(\\d+)${LITERAL}`, 'g');
+function restoreLiterals(text, literals) {
+    if (literals.length === 0)
+        return text;
+    return text.replace(LITERAL_PATTERN, (_, index) => literals[Number(index)] ?? '');
+}
+export function matchBrace(text, start) {
+    let depth = 0;
+    for (let i = start; i < text.length; i++) {
+        const char = text[i];
+        if (char === '{')
+            depth++;
+        else if (char === '}') {
+            depth--;
+            if (depth === 0)
+                return i;
+        }
+    }
+    return -1;
+}
+export function readBranches(body) {
+    const branches = [];
+    let cursor = 0;
+    while (cursor < body.length) {
+        while (cursor < body.length && /\s/.test(body[cursor]))
+            cursor++;
+        if (cursor >= body.length)
+            break;
+        const nameMatch = /^([A-Za-z0-9_*=.-]+)\s*/.exec(body.slice(cursor));
+        if (nameMatch === null)
+            return null;
+        cursor += nameMatch[0].length;
+        if (body[cursor] !== '{')
+            return null;
+        const end = matchBrace(body, cursor);
+        if (end === -1)
+            return null;
+        branches.push({ name: nameMatch[1], text: body.slice(cursor + 1, end) });
+        cursor = end + 1;
+    }
+    return branches.length > 0 ? branches : null;
+}
+function renderText(text, pound) {
+    if (pound === undefined)
+        return text;
+    const first = text.indexOf('#');
+    if (first === -1)
+        return text;
+    const number = String(pound);
+    let out = text.slice(0, first) + number;
+    let cursor = first + 1;
+    for (let next = text.indexOf('#', cursor); next !== -1; next = text.indexOf('#', cursor)) {
+        out += text.slice(cursor, next) + number;
+        cursor = next + 1;
+    }
+    return out + text.slice(cursor);
+}
+function numberOptions(style) {
+    if (style === 'integer')
+        return { maximumFractionDigits: 0 };
+    if (style === 'percent')
+        return { style: 'percent' };
+    const currency = /(?:^|::)currency\/([A-Za-z]{3})\b/.exec(style)?.[1];
+    if (style === 'currency' || currency !== undefined) {
+        return { style: 'currency', currency: (currency ?? 'USD').toUpperCase() };
+    }
+    if (style.includes('compact')) {
+        return { notation: 'compact', compactDisplay: style.includes('long') ? 'long' : 'short' };
+    }
+    return {};
+}
+const numberFormats = new Map();
+const dateFormats = new Map();
+const FORMAT_CACHE_LIMIT = 200;
+function numberFormat(locale, style) {
+    const key = `${locale}|${style}`;
+    let format = numberFormats.get(key);
+    if (format === undefined) {
+        format = new Intl.NumberFormat(locale, numberOptions(style));
+        if (numberFormats.size >= FORMAT_CACHE_LIMIT)
+            numberFormats.clear();
+        numberFormats.set(key, format);
+    }
+    return format;
+}
+function dateFormat(locale, kind, style, timeZone) {
+    const key = `${locale}|${kind}|${style}|${timeZone ?? ''}`;
+    let format = dateFormats.get(key);
+    if (format === undefined) {
+        format = new Intl.DateTimeFormat(locale, dateOptions(kind, style, timeZone));
+        if (dateFormats.size >= FORMAT_CACHE_LIMIT)
+            dateFormats.clear();
+        dateFormats.set(key, format);
+    }
+    return format;
+}
+const DATE_STYLES = new Set(['short', 'medium', 'long', 'full']);
+function dateOptions(kind, style, timeZone) {
+    const resolved = (DATE_STYLES.has(style) ? style : 'medium');
+    return kind === 'date'
+        ? { dateStyle: resolved, ...(timeZone === undefined ? {} : { timeZone }) }
+        : { timeStyle: resolved, ...(timeZone === undefined ? {} : { timeZone }) };
+}
+function parseNodes(source) {
+    const nodes = [];
+    let cursor = 0;
+    while (cursor < source.length) {
+        const open = source.indexOf('{', cursor);
+        if (open === -1) {
+            nodes.push({ kind: 'text', value: source.slice(cursor) });
+            break;
+        }
+        if (open > cursor)
+            nodes.push({ kind: 'text', value: source.slice(cursor, open) });
+        const head = BRACE_OPEN.exec(source.slice(open));
+        const end = matchBrace(source, open);
+        if (head === null || end === -1) {
+            nodes.push({ kind: 'raw', value: source.slice(open) });
+            break;
+        }
+        const [, name, type] = head;
+        const raw = source.slice(open, end + 1);
+        const inner = source.slice(open + head[0].length, end);
+        if (type === undefined) {
+            nodes.push({ kind: 'arg', name, raw });
+            cursor = end + 1;
+            continue;
+        }
+        const kind = type.toLowerCase();
+        if (kind === 'plural' || kind === 'selectordinal') {
+            const parsed = parsePlural(inner);
+            if (parsed === null) {
+                nodes.push({ kind: 'raw', value: raw });
+            }
+            else {
+                const byCategory = new Map();
+                const exact = new Map();
+                let other;
+                for (const branch of parsed.branches) {
+                    if (branch.name.startsWith('='))
+                        exact.set(branch.name, branch);
+                    else
+                        byCategory.set(branch.name, branch);
+                    if (branch.name === 'other')
+                        other = branch;
+                }
+                nodes.push({
+                    kind: 'plural',
+                    name,
+                    ordinal: kind === 'selectordinal',
+                    offset: parsed.offset,
+                    byCategory,
+                    exact,
+                    other,
+                    hasExact: exact.size > 0,
+                });
+            }
+            cursor = end + 1;
+            continue;
+        }
+        if (kind === 'select') {
+            const branches = readBranches(inner);
+            nodes.push(branches === null
+                ? { kind: 'raw', value: raw }
+                : {
+                    kind: 'select',
+                    name,
+                    raw,
+                    branches: branches.map((b) => ({ name: b.name, nodes: parseNodes(b.text) })),
+                });
+            cursor = end + 1;
+            continue;
+        }
+        if (kind === 'number' || kind === 'date' || kind === 'time') {
+            nodes.push({ kind: 'format', name, type: kind, style: inner.trim(), raw });
+            cursor = end + 1;
+            continue;
+        }
+        nodes.push({ kind: 'raw', value: raw });
+        cursor = end + 1;
+    }
+    return nodes;
+}
+function parsePlural(body) {
+    const offsetMatch = /^\s*offset:\s*(\d+)\s*/.exec(body);
+    const rest = offsetMatch === null ? body : body.slice(offsetMatch[0].length);
+    const branches = readBranches(rest);
+    if (branches === null)
+        return null;
+    return {
+        offset: offsetMatch === null ? 0 : Number(offsetMatch[1]),
+        branches: branches.map((b) => ({ name: b.name, nodes: parseNodes(b.text) })),
+    };
+}
+function renderNodes(nodes, resolve, locale, pound, timeZone) {
+    let out = '';
+    for (const node of nodes) {
+        switch (node.kind) {
+            case 'text':
+                out += renderText(node.value, pound);
+                break;
+            case 'raw':
+                out += node.value;
+                break;
+            case 'arg': {
+                const value = resolve(node.name);
+                out += value === undefined ? node.raw : String(value);
+                break;
+            }
+            case 'format': {
+                const value = resolve(node.name);
+                if (value === undefined) {
+                    out += node.raw;
+                }
+                else if (node.type === 'number') {
+                    out += numberFormat(locale, node.style).format(Number(value));
+                }
+                else {
+                    const date = value instanceof Date ? value : new Date(value);
+                    if (Number.isNaN(date.getTime())) {
+                        out += node.raw;
+                    }
+                    else if (node.type === 'date' && node.style === 'relative') {
+                        out += formatRelativeDate(date, locale);
+                    }
+                    else {
+                        out += dateFormat(locale, node.type, node.style, timeZone).format(date);
+                    }
+                }
+                break;
+            }
+            case 'plural': {
+                const count = Number(resolve(node.name) ?? 0);
+                let branch = node.hasExact ? node.exact.get(`=${count}`) : undefined;
+                let display = count;
+                if (branch === undefined) {
+                    const category = pluralCategory(locale, count - node.offset, node.ordinal);
+                    branch = node.byCategory.get(category) ?? node.other;
+                    display = count - node.offset;
+                }
+                if (branch !== undefined) {
+                    out += renderNodes(branch.nodes, resolve, locale, display, timeZone);
+                }
+                break;
+            }
+            case 'select': {
+                const value = String(resolve(node.name) ?? '');
+                const selected = node.branches.find((b) => b.name === value) ??
+                    node.branches.find((b) => b.name === 'other');
+                out +=
+                    selected === undefined
+                        ? node.raw
+                        : renderNodes(selected.nodes, resolve, locale, pound, timeZone);
+                break;
+            }
+        }
+    }
+    return out;
+}
+const TEMPLATE_CACHE_LIMIT = 2000;
+const parsedCache = new Map();
+function parsed(template) {
+    let entry = parsedCache.get(template);
+    if (entry === undefined) {
+        const { text, literals } = protectQuotes(template);
+        entry = { text, literals, nodes: parseNodes(text) };
+        if (parsedCache.size >= TEMPLATE_CACHE_LIMIT)
+            parsedCache.clear();
+        parsedCache.set(template, entry);
+    }
+    return entry;
+}
+export function stripQuoted(template) {
+    return parsed(template).text;
+}
+export function renderIcu(template, resolve, locale, options) {
+    const entry = parsed(template);
+    return restoreLiterals(renderNodes(entry.nodes, resolve, locale, options?.pound, options?.timeZone), entry.literals);
+}
+const ICU_SHAPE = /\{[A-Za-z0-9_.-]+\s*,\s*(plural|select|selectordinal|number|date|time)\s*[,}]/i;
+const icuCache = new Map();
+export function looksLikeIcu(template) {
+    let result = icuCache.get(template);
+    if (result === undefined) {
+        result = ICU_SHAPE.test(template);
+        if (icuCache.size >= TEMPLATE_CACHE_LIMIT)
+            icuCache.clear();
+        icuCache.set(template, result);
+    }
+    return result;
+}
+function countValue(value) {
+    if (value === undefined || value instanceof Date)
+        return undefined;
+    const count = typeof value === 'number' ? value : Number(value);
+    return Number.isFinite(count) ? count : undefined;
+}
+export function renderMessage(template, values, options, locale) {
+    if (values?.count === undefined &&
+        options?.count === undefined &&
+        template.indexOf('{') === -1 &&
+        template.indexOf("'") === -1) {
+        return template;
+    }
+    const fallbackCount = options?.count;
+    const resolve = fallbackCount === undefined
+        ? (name) => (values !== undefined && Object.hasOwn(values, name) ? values[name] : undefined)
+        : (name) => values !== undefined && Object.hasOwn(values, name)
+            ? values[name]
+            : name === 'count'
+                ? fallbackCount
+                : undefined;
+    const count = fallbackCount ?? countValue(values?.count);
+    const text = count === undefined || looksLikeIcu(template)
+        ? template
+        : selectPluralForm(template, count, locale);
+    return renderIcu(text, resolve, options?.locale ?? locale, options?.timeZone === undefined ? undefined : { timeZone: options.timeZone });
+}

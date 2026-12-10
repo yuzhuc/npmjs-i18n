@@ -1,1 +1,88 @@
-import{getLocaleDirection as g}from"./core.js";import{buildPageMetadata as p,generateWebsiteJsonLd as m,serializeJsonLd as c}from"./seo.js";function y(n,e){const a=p(n,{locale:e.locale,path:e.path,baseUrl:e.baseUrl,siteName:e.siteName,title:e.title,description:e.description,image:e.image,type:e.type,ogLocaleMap:e.ogLocaleMap,hreflangMap:e.hreflangMap,trailingSlash:e.trailingSlash}),o=a.openGraph,l=o.images??[],i=n.resolveLocale(e.locale),s=[...e.description===void 0?[]:[{name:"description",content:e.description}],...e.noIndex?[{name:"robots",content:"noindex, nofollow"}]:[],...e.title===void 0?[]:[{property:"og:title",content:e.title}],...e.description===void 0?[]:[{property:"og:description",content:e.description}],{property:"og:url",content:o.url},{property:"og:type",content:o.type},...o.siteName===void 0?[]:[{property:"og:site_name",content:o.siteName}],{property:"og:locale",content:o.locale},...o.alternateLocale.map(t=>({property:"og:locale:alternate",content:t})),...l.flatMap(t=>[{property:"og:image",content:t.url},...t.width===void 0?[]:[{property:"og:image:width",content:String(t.width)}],...t.height===void 0?[]:[{property:"og:image:height",content:String(t.height)}],...t.alt===void 0?[]:[{property:"og:image:alt",content:t.alt}]]),{name:"twitter:card",content:"summary_large_image"},...e.title===void 0?[]:[{name:"twitter:title",content:e.title}],...e.description===void 0?[]:[{name:"twitter:description",content:e.description}],...l.map(t=>({name:"twitter:image",content:t.url}))],r=[];e.website!==void 0&&r.push({type:"application/ld+json",innerHTML:c(m(n,{name:e.siteName??"",baseUrl:e.baseUrl,alternateName:e.website.alternateName}))});for(const t of e.jsonLd??[])r.push({type:"application/ld+json",innerHTML:c(t)});return{htmlAttrs:{lang:i,dir:g(i)},...a.title===void 0?{}:{title:a.title},meta:s,link:[{rel:"canonical",href:a.alternates.canonical},...Object.entries(a.alternates.languages).map(([t,d])=>({rel:"alternate",hreflang:t,href:d}))],script:r}}export{y as localeHead};
+import { getLocaleDirection } from './core.js';
+import { buildPageMetadata, generateWebsiteJsonLd, serializeJsonLd, } from './seo.js';
+export function localeHead(i18n, input) {
+    const page = buildPageMetadata(i18n, {
+        locale: input.locale,
+        path: input.path,
+        baseUrl: input.baseUrl,
+        siteName: input.siteName,
+        title: input.title,
+        description: input.description,
+        image: input.image,
+        type: input.type,
+        ogLocaleMap: input.ogLocaleMap,
+        hreflangMap: input.hreflangMap,
+        trailingSlash: input.trailingSlash,
+        domains: input.domains,
+        protocol: input.protocol,
+        strategy: input.strategy,
+    });
+    const og = page.openGraph;
+    const images = og.images ?? [];
+    const locale = i18n.resolveLocale(input.locale);
+    const meta = [
+        ...(input.description === undefined
+            ? []
+            : [{ name: 'description', content: input.description }]),
+        ...(input.noIndex ? [{ name: 'robots', content: 'noindex, nofollow' }] : []),
+        ...(input.title === undefined ? [] : [{ property: 'og:title', content: input.title }]),
+        ...(input.description === undefined
+            ? []
+            : [{ property: 'og:description', content: input.description }]),
+        { property: 'og:url', content: og.url },
+        { property: 'og:type', content: og.type },
+        ...(og.siteName === undefined ? [] : [{ property: 'og:site_name', content: og.siteName }]),
+        { property: 'og:locale', content: og.locale },
+        ...og.alternateLocale.map((value) => ({
+            property: 'og:locale:alternate',
+            content: value,
+        })),
+        ...images.flatMap((image) => [
+            { property: 'og:image', content: image.url },
+            ...(image.width === undefined
+                ? []
+                : [{ property: 'og:image:width', content: String(image.width) }]),
+            ...(image.height === undefined
+                ? []
+                : [{ property: 'og:image:height', content: String(image.height) }]),
+            ...(image.alt === undefined ? [] : [{ property: 'og:image:alt', content: image.alt }]),
+        ]),
+        {
+            name: 'twitter:card',
+            content: images.length > 0 ? 'summary_large_image' : 'summary',
+        },
+        ...(input.title === undefined ? [] : [{ name: 'twitter:title', content: input.title }]),
+        ...(input.description === undefined
+            ? []
+            : [{ name: 'twitter:description', content: input.description }]),
+        ...images.map((image) => ({ name: 'twitter:image', content: image.url })),
+    ];
+    const script = [];
+    if (input.website !== undefined && input.siteName !== undefined) {
+        script.push({
+            type: 'application/ld+json',
+            innerHTML: serializeJsonLd(generateWebsiteJsonLd(i18n, {
+                name: input.siteName ?? '',
+                baseUrl: input.baseUrl,
+                alternateName: input.website.alternateName,
+            })),
+        });
+    }
+    for (const data of input.jsonLd ?? []) {
+        script.push({ type: 'application/ld+json', innerHTML: serializeJsonLd(data) });
+    }
+    return {
+        htmlAttrs: { lang: locale, dir: getLocaleDirection(locale) },
+        ...(page.title === undefined ? {} : { title: page.title }),
+        meta,
+        link: [
+            { rel: 'canonical', href: page.alternates.canonical },
+            ...Object.entries(page.alternates.languages).map(([hreflang, href]) => ({
+                rel: 'alternate',
+                hreflang,
+                href,
+            })),
+        ],
+        script,
+    };
+}

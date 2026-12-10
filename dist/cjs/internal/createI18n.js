@@ -1,1 +1,90 @@
-"use strict";Object.defineProperty(exports,"__esModule",{value:!0}),exports.defineI18n=I;const z=require("./locale.js"),p=require("./dictionary.js"),E=require("./translator.js");function I(n){const{locales:o,defaultLocale:t,messages:c}=n;if(!o.includes(t))throw new Error(`[i18n] defaultLocale "${t}" is not listed in locales.`);for(const e of o)if(c[e]===void 0)throw new Error(`[i18n] no messages provided for locale "${e}".`);for(const e of o)b(c[e]);Object.freeze(c);const a=c[t],l=(0,z.makeLocaleResolver)(o,t),w=e=>o.includes(e),m=e=>c[l(e)],g=e=>m(e),L=(e,s)=>(0,p.resolveMessage)(m(l(e)),s)!==void 0,y=e=>(0,p.missingKeysIn)(a,g(e)),h=e=>(0,p.missingKeysIn)(g(e),a),$=e=>({missing:y(e),surplus:h(e)}),j=e=>(0,p.placeholderMismatches)(a,g(e));function _(){if(!(typeof process>"u"||process.env.NODE_ENV!=="development"))for(const e of o){if(e===t)continue;const{missing:s,surplus:f}=$(e);s.length>0&&console.warn(`[i18n] Missing keys in "${e}": ${s.join(", ")}`),f.length>0&&console.warn(`[i18n] Keys in "${e}" are absent from "${t}": ${f.join(", ")}`);for(const{key:r,missing:i,surplus:d}of j(e)){const N=[i.length===0?"":`missing ${i.map(u=>`{${u}}`).join(", ")}`,d.length===0?"":`unexpected ${d.map(u=>`{${u}}`).join(", ")}`].filter(u=>u!=="");console.warn(`[i18n] "${r}" in "${e}" does not match "${t}": ${N.join("; ")}`)}}}const k=e=>{const s=l(e);return n.displayNames?.[s]??{native:s,english:s}},K=e=>{const s=l(e);return n.displayNames?.[s]?.english??s},M=new Map;function O(e,s){const f=s??"";let r=M.get(e);r===void 0&&(r=new Map,M.set(e,r));let i=r.get(f);if(i===void 0){const d=m(e);i=(0,E.buildTranslator)(d,s,d===a?void 0:a,l(e)),r.set(f,i)}return i}return{locales:o,defaultLocale:t,defaultMessages:a,messages:c,hasLocale:w,resolveLocale:l,getMessages:g,hasKey:L,missingKeys:y,surplusKeys:h,messageReport:$,placeholderReport:j,checkMessages:_,getLocaleLabel:k,getLocaleName:K,createTranslator:O}}function b(n){if(n===null||typeof n!="object"||Object.isFrozen(n))return n;Object.freeze(n);for(const o of Object.keys(n))b(n[o]);return n}
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.defineI18n = defineI18n;
+exports.deepFreeze = deepFreeze;
+const locale_js_1 = require("./locale.js");
+const dictionary_js_1 = require("./dictionary.js");
+const translator_js_1 = require("./translator.js");
+function defineI18n(config) {
+    const { locales, defaultLocale, messages } = config;
+    if (!locales.includes(defaultLocale)) {
+        throw new Error(`[i18n] defaultLocale "${defaultLocale}" is not listed in locales.`);
+    }
+    for (const locale of locales) {
+        if (messages[locale] === undefined) {
+            throw new Error(`[i18n] no messages provided for locale "${locale}".`);
+        }
+        if ((0, dictionary_js_1.isMessageTree)(messages[locale]) === false) {
+            throw new Error(`[i18n] messages for "${locale}" is not a dictionary of strings.`);
+        }
+    }
+    for (const locale of locales)
+        deepFreeze(messages[locale]);
+    Object.freeze(messages);
+    const fallbackMessages = messages[defaultLocale];
+    const resolveLocale = (0, locale_js_1.makeLocaleResolver)(locales, defaultLocale);
+    const hasLocale = (value) => locales.includes(value);
+    const rawMessages = (locale) => messages[resolveLocale(locale)];
+    const getMessages = (locale) => rawMessages(locale);
+    const hasKey = (locale, key) => (0, dictionary_js_1.resolveMessage)(rawMessages(resolveLocale(locale)), key) !== undefined;
+    const missingKeys = (locale) => (0, dictionary_js_1.missingKeysIn)(fallbackMessages, getMessages(locale));
+    const surplusKeys = (locale) => (0, dictionary_js_1.missingKeysIn)(getMessages(locale), fallbackMessages);
+    const messageReport = (locale) => ({
+        missing: missingKeys(locale),
+        surplus: surplusKeys(locale),
+    });
+    const placeholderReport = (locale) => (0, dictionary_js_1.placeholderMismatches)(fallbackMessages, getMessages(locale));
+    function checkMessages() {
+        (0, dictionary_js_1.checkDictionaries)(locales, defaultLocale, messageReport, placeholderReport);
+    }
+    const getLocaleLabel = (locale) => {
+        const resolved = resolveLocale(locale);
+        return config.displayNames?.[resolved] ?? { native: resolved, english: resolved };
+    };
+    const getLocaleName = (locale) => {
+        const resolved = resolveLocale(locale);
+        return config.displayNames?.[resolved]?.english ?? resolved;
+    };
+    const translators = new Map();
+    function createTranslatorFor(locale, namespace) {
+        const ns = namespace ?? '';
+        let perLocale = translators.get(locale);
+        if (perLocale === undefined) {
+            perLocale = new Map();
+            translators.set(locale, perLocale);
+        }
+        let translator = perLocale.get(ns);
+        if (translator === undefined) {
+            const current = rawMessages(locale);
+            translator = (0, translator_js_1.buildTranslator)(current, namespace, current === fallbackMessages ? undefined : fallbackMessages, resolveLocale(locale), config.onMissing);
+            perLocale.set(ns, translator);
+        }
+        return translator;
+    }
+    return {
+        locales,
+        defaultLocale,
+        defaultMessages: fallbackMessages,
+        messages,
+        hasLocale,
+        resolveLocale,
+        getMessages,
+        hasKey,
+        missingKeys,
+        surplusKeys,
+        messageReport,
+        placeholderReport,
+        checkMessages,
+        getLocaleLabel,
+        getLocaleName,
+        createTranslator: createTranslatorFor,
+    };
+}
+function deepFreeze(value) {
+    if (value === null || typeof value !== 'object' || Object.isFrozen(value))
+        return value;
+    Object.freeze(value);
+    for (const key of Object.keys(value))
+        deepFreeze(value[key]);
+    return value;
+}

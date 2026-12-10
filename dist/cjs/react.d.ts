@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
-import { buildTranslator, type I18n } from './core.js';
-import type { KeysOf, MessageTree, NamespaceOf, TranslatorFor, Widen } from './internal/types.js';
-import { type TransProps } from './trans.js';
+import { buildTranslator, type I18n, type LocaleSwitch } from './core.js';
+import type { KeysOf, MessageTree, MissingKeyInfo, NamespaceOf, TranslatorFor, Widen } from './internal/types.js';
+import { type TransProps } from './react-trans.js';
 export type MessageTranslator = ReturnType<typeof buildTranslator>;
 export type I18nContextValue = {
     locale: string;
@@ -12,8 +12,8 @@ export type I18nContextValue = {
 export declare function I18nProvider(props: {
     locale: string;
     messages?: MessageTree;
-    dictionary?: MessageTree;
     defaultMessages?: MessageTree;
+    onMissing?: (info: MissingKeyInfo) => void;
     dir?: 'ltr' | 'rtl';
     children?: ReactNode;
 }): import("react").FunctionComponentElement<import("react").ProviderProps<I18nContextValue | null>>;
@@ -23,8 +23,8 @@ export declare function useTranslations<L extends string, M extends {
 }, D extends L, NS extends NamespaceOf<M[D]> | undefined = undefined>(i18n: I18n<L, M, D>, namespace?: NS): TranslatorFor<M[D], NS>;
 export declare function useTranslator<L extends string, M extends {
     readonly [K in L]: MessageTree;
-}, D extends L>(i18n: I18n<L, M, D>, namespace?: NamespaceOf<M[D]>): {
-    t: TranslatorFor<M[D], undefined>;
+}, D extends L, NS extends NamespaceOf<M[D]> | undefined = undefined>(i18n: I18n<L, M, D>, namespace?: NS): {
+    t: TranslatorFor<M[D], NS>;
 };
 export declare function useFormatter(options?: {
     timeZone?: string;
@@ -54,7 +54,7 @@ export declare function TransFromContext<K extends string = string>(props: Omit<
 }): ReactNode;
 export declare function useTrans<L extends string, M extends {
     readonly [K in L]: MessageTree;
-}, D extends L>(i18n: I18n<L, M, D>, namespace?: NamespaceOf<M[D]>): (id: Parameters<TranslatorFor<M[D], undefined>>[0], options?: Omit<TransProps, 't' | 'id'>) => ReactNode;
+}, D extends L, NS extends NamespaceOf<M[D]> | undefined = undefined>(i18n: I18n<L, M, D>, namespace?: NS): (id: Parameters<TranslatorFor<M[D], NS>>[0], options?: Omit<TransProps, 't' | 'id'>) => ReactNode;
 export type { MessageTree, KeysOf, NamespaceOf, TranslatorFor, TransProps };
 export type LocaleStoreLike = {
     getLocale(): string;
@@ -66,4 +66,9 @@ export declare function useLocaleStore<S extends LocaleStoreLike>(store: S): {
     locale: ReturnType<S['getLocale']>;
     t: S['t'];
     setLocale: (locale: string) => void;
+};
+export declare function useLazyLocale<L extends string>(localeSwitch: LocaleSwitch<L>): {
+    locale: L;
+    isLoading: boolean;
+    switchLocale: (locale: L) => Promise<boolean>;
 };

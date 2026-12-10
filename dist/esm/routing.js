@@ -1,1 +1,258 @@
-import{normalizeLocaleTag as o}from"./core.js";function p(e){if(!e)return[];const t=[];for(const r of e.split(",")){const[n,...l]=r.split(";"),c=o(n);if(c.length===0)continue;let i=1;for(const a of l){const[u,d]=a.split("=");if(u.trim().toLowerCase()==="q"){const s=Number.parseFloat(d);Number.isFinite(s)&&(i=s)}}i>0&&t.push({tag:c,quality:i})}return t.sort((r,n)=>n.quality-r.quality)}function x(e,t){let r=e;for(;;){const n=t.find(c=>o(c)===r);if(n!==void 0)return n;const l=r.lastIndexOf("-");if(l===-1)return;r=r.slice(0,l)}}function y(e,t){return t.find(r=>o(r).startsWith(`${e}-`))}function w(e,t){const[r,...n]=e.split("-"),l=t.filter(c=>o(c).split("-")[0]===r);if(l.length!==0)return l.find(c=>o(c).split("-").slice(1).some(i=>n.includes(i)))??l[0]}function h(e,t){return x(e,t)??y(e,t)??w(e,t)}function S(e,t,r={}){const n=r.preference;if(n!=null&&n!==""){const i=h(o(n),e.locales);if(i!==void 0)return i}const c=p(t).map(i=>i.tag);if(r.match!==void 0){if(c.length===0||c.includes("*"))return e.defaultLocale;try{return e.resolveLocale(r.match(c,e.locales,e.defaultLocale))}catch{return e.defaultLocale}}for(const i of c){if(i==="*")return e.defaultLocale;const a=h(i,e.locales);if(a!==void 0)return a}return e.defaultLocale}function f(e,t="never"){return t!=="always"||e.endsWith("/")?e:`${e}/`}function m(e,t){const r=t.split("/").filter(i=>i!=="");if(r.length<2)return null;const n=i=>e.locales.find(a=>o(a)===o(i));let l=0,c;for(;l<r.length;){const i=n(r[l]);if(i===void 0)break;c=i,l++}return l<2||c===void 0?null:`/${[c,...r.slice(l)].join("/")}`}function P(e,t,r,n={}){const l=n.trailingSlash==="always"?t:t.replace(/[/]+$/,"")||"/",c=C(e,l,r,n);return c!==null?c:l===t?null:f(l,n.trailingSlash)}function C(e,t,r,n){const l=n.landingPath===void 0?"":$(n.landingPath),c=m(e,t);if(c!==null)return f(z(e,c,l),n.trailingSlash);const i=t.split("/")[1]??"",a=e.locales.find(s=>o(s)===o(i));if(a!==void 0){const s=t.slice(i.length+1),g=`/${a}${s}`;return s===""&&l!==""?f(`${g}${l}`,n.trailingSlash):g===t?null:f(g,n.trailingSlash)}const u=S(e,r,n);if(n.strategy==="as-needed"&&u===e.defaultLocale)return null;const d=t==="/"?`/${u}${l}`:`/${u}${t}`;return f(d,n.trailingSlash)}function $(e){const t=e.startsWith("/")?e:`/${e}`;return t==="/"?"":t.replace(/\/+$/,"")}function z(e,t,r){return r===""?t:e.locales.some(n=>t===`/${n}`)?`${t}${r}`:t}function A(e,t){const r=t.split("/")[1]??"";if(r==="")return null;const n=e.locales.find(c=>o(c)===o(r));if(n===void 0)return null;const l=t.slice(r.length+1);return{locale:n,path:l===""?"/":l}}function T(e,t,r,n={}){const l=m(e,t)??t,c=A(e,l),i=c===null?l:c.path,a=n.landingPath===void 0?"":$(n.landingPath),u=i==="/"?"":i.replace(/\/+$/,"");return f(`/${r}${u===""?a:u}`,n.trailingSlash)}const L="NEXT_LOCALE";function b(e,t=L){if(!e)return null;for(const r of e.split(";")){const n=r.indexOf("=");if(n===-1||r.slice(0,n).trim()!==t)continue;const l=r.slice(n+1).trim();try{return decodeURIComponent(l)}catch{return l}}return null}function q(e,t={}){if(typeof document>"u")return;const r=t.name??L,n=t.maxAge??60*60*24*365,l=t.path??"/",c=t.secure??(typeof location<"u"&&location.protocol==="https:");document.cookie=`${r}=${encodeURIComponent(e)}; path=${l}; max-age=${n}; samesite=lax${c?"; secure":""}`}export{L as LOCALE_COOKIE,S as negotiateLocale,m as normalizeLocalePath,p as parseAcceptLanguage,P as planLocaleRedirect,b as readLocaleCookie,A as stripLocale,T as switchLocalePath,f as withTrailingSlash,q as writeLocaleCookie};
+import { normalizeLocaleTag } from './core.js';
+export function parseAcceptLanguage(header) {
+    if (!header)
+        return [];
+    const preferences = [];
+    for (const entry of header.split(',', 64)) {
+        const [rawTag, ...params] = entry.split(';');
+        const tag = normalizeLocaleTag(rawTag);
+        if (tag.length === 0)
+            continue;
+        let quality = 1;
+        for (const param of params) {
+            const [name, value] = param.split('=');
+            if (name.trim().toLowerCase() === 'q') {
+                const parsed = Number.parseFloat(value);
+                if (Number.isFinite(parsed))
+                    quality = parsed;
+            }
+        }
+        if (quality > 0)
+            preferences.push({ tag, quality });
+    }
+    return preferences.sort((a, b) => b.quality - a.quality);
+}
+function lookupTag(tag, locales) {
+    let candidate = tag;
+    for (;;) {
+        const match = locales.find((locale) => normalizeLocaleTag(locale) === candidate);
+        if (match !== undefined)
+            return match;
+        const cut = candidate.lastIndexOf('-');
+        if (cut === -1)
+            return undefined;
+        candidate = candidate.slice(0, cut);
+    }
+}
+function prefixTag(tag, locales) {
+    return locales.find((locale) => {
+        const normalized = normalizeLocaleTag(locale);
+        return normalized.startsWith(`${tag}-`);
+    });
+}
+function languageMatch(tag, locales) {
+    const [language, ...subtags] = tag.split('-');
+    const sameLanguage = locales.filter((locale) => normalizeLocaleTag(locale).split('-')[0] === language);
+    if (sameLanguage.length === 0)
+        return undefined;
+    return (sameLanguage.find((locale) => normalizeLocaleTag(locale)
+        .split('-')
+        .slice(1)
+        .some((subtag) => subtags.includes(subtag))) ?? sameLanguage[0]);
+}
+function bestMatch(tag, locales) {
+    return lookupTag(tag, locales) ?? prefixTag(tag, locales) ?? languageMatch(tag, locales);
+}
+export function negotiateLocale(i18n, header, options = {}) {
+    const chosen = options.preference;
+    if (chosen != null && chosen !== '') {
+        const declared = bestMatch(normalizeLocaleTag(chosen), i18n.locales);
+        if (declared !== undefined)
+            return declared;
+    }
+    const preferences = parseAcceptLanguage(header);
+    const tags = preferences.map((preference) => preference.tag);
+    if (options.match !== undefined) {
+        if (tags.length === 0 || tags.includes('*'))
+            return i18n.defaultLocale;
+        try {
+            return i18n.resolveLocale(options.match(tags, i18n.locales, i18n.defaultLocale));
+        }
+        catch {
+            return i18n.defaultLocale;
+        }
+    }
+    for (const tag of tags) {
+        if (tag === '*')
+            return i18n.defaultLocale;
+        const match = bestMatch(tag, i18n.locales);
+        if (match !== undefined)
+            return match;
+    }
+    return i18n.defaultLocale;
+}
+export function withTrailingSlash(path, trailingSlash = 'never') {
+    if (trailingSlash !== 'always')
+        return path;
+    return path.endsWith('/') ? path : `${path}/`;
+}
+export function normalizeLocalePath(i18n, pathname) {
+    const segments = pathname.split('/').filter((segment) => segment !== '');
+    if (segments.length < 2)
+        return null;
+    const localeAt = (segment) => i18n.locales.find((locale) => normalizeLocaleTag(locale) === normalizeLocaleTag(segment));
+    let count = 0;
+    let last;
+    while (count < segments.length) {
+        const hit = localeAt(segments[count]);
+        if (hit === undefined)
+            break;
+        last = hit;
+        count++;
+    }
+    if (count < 2 || last === undefined)
+        return null;
+    return `/${[last, ...segments.slice(count)].join('/')}`;
+}
+export function planLocaleRedirect(i18n, pathname, acceptLanguage, options = {}) {
+    const trimmed = options.trailingSlash === 'always' ? pathname : pathname.replace(/[/]+$/, '') || '/';
+    const target = decideRedirect(i18n, trimmed, acceptLanguage, options);
+    if (target !== null)
+        return target;
+    return trimmed === pathname ? null : withTrailingSlash(trimmed, options.trailingSlash);
+}
+function decideRedirect(i18n, pathname, acceptLanguage, options) {
+    const landing = options.landingPath === undefined ? '' : normalizeLanding(options.landingPath);
+    const defaultRoot = landing === '' ? '/' : landing;
+    const normalized = normalizeLocalePath(i18n, pathname);
+    if (normalized !== null) {
+        if (options.strategy === 'as-needed') {
+            const stripped = stripLocale(i18n, normalized);
+            if (stripped !== null && stripped.locale === i18n.defaultLocale) {
+                const bare = stripped.path === '/' ? defaultRoot : stripped.path;
+                return withTrailingSlash(bare, options.trailingSlash);
+            }
+        }
+        return withTrailingSlash(withLanding(i18n, normalized, landing), options.trailingSlash);
+    }
+    const first = pathname.split('/')[1] ?? '';
+    const declared = i18n.locales.find((locale) => normalizeLocaleTag(locale) === normalizeLocaleTag(first));
+    if (declared !== undefined) {
+        const rest = pathname.slice(first.length + 1);
+        if (options.strategy === 'as-needed' && declared === i18n.defaultLocale) {
+            return withTrailingSlash(rest === '' ? defaultRoot : rest, options.trailingSlash);
+        }
+        const canonical = `/${declared}${rest}`;
+        if (rest === '' && landing !== '') {
+            return withTrailingSlash(`${canonical}${landing}`, options.trailingSlash);
+        }
+        return canonical === pathname ? null : withTrailingSlash(canonical, options.trailingSlash);
+    }
+    const preferred = negotiateLocale(i18n, acceptLanguage, options);
+    if (options.strategy === 'as-needed' && preferred === i18n.defaultLocale) {
+        return null;
+    }
+    const target = pathname === '/' ? `/${preferred}${landing}` : `/${preferred}${pathname}`;
+    return withTrailingSlash(target, options.trailingSlash);
+}
+export function normalizeLanding(path) {
+    const withSlash = path.startsWith('/') ? path : `/${path}`;
+    return withSlash === '/' ? '' : withSlash.replace(/\/+$/, '');
+}
+function withLanding(i18n, pathname, landing) {
+    if (landing === '')
+        return pathname;
+    return i18n.locales.some((locale) => pathname === `/${locale}`) ? `${pathname}${landing}` : pathname;
+}
+export function stripLocale(i18n, pathname) {
+    const first = pathname.split('/')[1] ?? '';
+    if (first === '')
+        return null;
+    const declared = i18n.locales.find((locale) => normalizeLocaleTag(locale) === normalizeLocaleTag(first));
+    if (declared === undefined)
+        return null;
+    const rest = pathname.slice(first.length + 1);
+    return { locale: declared, path: rest === '' ? '/' : rest };
+}
+export function switchLocalePath(i18n, pathname, locale, options = {}) {
+    const normalized = normalizeLocalePath(i18n, pathname) ?? pathname;
+    const stripped = stripLocale(i18n, normalized);
+    const path = stripped === null ? normalized : stripped.path;
+    const landing = options.landingPath === undefined ? '' : normalizeLanding(options.landingPath);
+    const rest = path === '/' ? '' : path.replace(/\/+$/, '');
+    if (options.strategy === 'as-needed' && locale === i18n.defaultLocale) {
+        return withTrailingSlash(rest === '' ? (landing === '' ? '/' : landing) : rest, options.trailingSlash);
+    }
+    return withTrailingSlash(`/${locale}${rest === '' ? landing : rest}`, options.trailingSlash);
+}
+export function normalizeHost(host) {
+    const bare = host.trim().toLowerCase();
+    if (bare.startsWith('[')) {
+        const end = bare.indexOf(']');
+        return end === -1 ? bare : bare.slice(0, end + 1);
+    }
+    const cut = bare.lastIndexOf(':');
+    return cut === -1 ? bare : bare.slice(0, cut);
+}
+export function schemeOf(protocol) {
+    return (protocol ?? 'https://').replace(/:\/*$/, '');
+}
+function domainLocales(domain) {
+    return domain.locales ?? [domain.defaultLocale];
+}
+export function localeFromHost(host, domains) {
+    if (!host)
+        return null;
+    const wanted = normalizeHost(host);
+    return domains.find((domain) => normalizeHost(domain.domain) === wanted)?.defaultLocale ?? null;
+}
+export function hostForLocale(locale, domains) {
+    const found = domains.find((domain) => domainLocales(domain).includes(locale));
+    return found === undefined ? null : normalizeHost(found.domain);
+}
+export function planDomainRedirect(i18n, host, pathname, acceptLanguage, options) {
+    if (!host)
+        return null;
+    const wanted = normalizeHost(host);
+    const current = options.domains.find((domain) => normalizeHost(domain.domain) === wanted);
+    if (current === undefined)
+        return null;
+    const preferred = negotiateLocale(i18n, acceptLanguage, options);
+    if (domainLocales(current).includes(preferred))
+        return null;
+    const target = hostForLocale(preferred, options.domains);
+    if (target === null || target === wanted)
+        return null;
+    return `${schemeOf(options.protocol)}://${target}${pathname}`;
+}
+export function switchDomainUrl(i18n, host, pathname, locale, options) {
+    const path = switchLocalePath(i18n, pathname, locale, options);
+    const target = hostForLocale(locale, options.domains);
+    if (target === null || (host !== null && host !== undefined && target === normalizeHost(host))) {
+        return path;
+    }
+    return `${schemeOf(options.protocol)}://${target}${path}`;
+}
+export const LOCALE_COOKIE = 'NEXT_LOCALE';
+export function readLocaleCookie(cookieHeader, name = LOCALE_COOKIE) {
+    if (!cookieHeader)
+        return null;
+    for (const part of cookieHeader.split(';')) {
+        const equals = part.indexOf('=');
+        if (equals === -1)
+            continue;
+        if (part.slice(0, equals).trim() !== name)
+            continue;
+        const value = part.slice(equals + 1).trim();
+        try {
+            return decodeURIComponent(value);
+        }
+        catch {
+            return value;
+        }
+    }
+    return null;
+}
+export function serializeLocaleCookie(locale, options = {}) {
+    const name = options.name ?? LOCALE_COOKIE;
+    const maxAge = options.maxAge ?? 60 * 60 * 24 * 365;
+    const path = options.path ?? '/';
+    const domain = options.domain === undefined ? '' : `; domain=${options.domain}`;
+    return `${name}=${encodeURIComponent(locale)}; path=${path}; max-age=${maxAge}; samesite=lax${domain}${options.secure === true ? '; secure' : ''}`;
+}
+export function writeLocaleCookie(locale, options = {}) {
+    if (typeof document === 'undefined')
+        return;
+    const secure = options.secure ?? (typeof location !== 'undefined' && location.protocol === 'https:');
+    document.cookie = serializeLocaleCookie(locale, { ...options, secure });
+}

@@ -1,1 +1,45 @@
-function e(t){return t.trim().replace(/_/g,"-").toLowerCase()}const a=["ar","arc","ckb","dv","fa","he","ku","ps","sd","ug","ur","yi"];function s(t){const n=e(t).split("-")[0];if(a.includes(n))return!0;try{return new Intl.Locale(t).textInfo?.direction==="rtl"}catch{return!1}}function f(t){return s(t)?"rtl":"ltr"}function g(t,n){return r=>{if(r==null)return n;const i=e(r),c=t.find(o=>e(o)===i);if(c!==void 0)return c;const u=i.split("-")[0];return t.find(o=>e(o).split("-")[0]===u)??n}}export{f as getLocaleDirection,s as isRTL,g as makeLocaleResolver,e as normalizeLocaleTag,a as rtlLocales};
+export function normalizeLocaleTag(value) {
+    return value.trim().replace(/_/g, '-').toLowerCase();
+}
+export const rtlLocales = [
+    'ar',
+    'arc',
+    'ckb',
+    'dv',
+    'fa',
+    'he',
+    'ku',
+    'ps',
+    'sd',
+    'ug',
+    'ur',
+    'yi',
+];
+export function isRTL(locale) {
+    const language = normalizeLocaleTag(locale).split('-')[0];
+    if (rtlLocales.includes(language))
+        return true;
+    try {
+        const info = new Intl.Locale(locale).textInfo;
+        return info?.direction === 'rtl';
+    }
+    catch {
+        return false;
+    }
+}
+export function getLocaleDirection(locale) {
+    return isRTL(locale) ? 'rtl' : 'ltr';
+}
+export function makeLocaleResolver(locales, defaultLocale) {
+    return (value) => {
+        if (value == null)
+            return defaultLocale;
+        const wanted = normalizeLocaleTag(value);
+        const exact = locales.find((locale) => normalizeLocaleTag(locale) === wanted);
+        if (exact !== undefined)
+            return exact;
+        const language = wanted.split('-')[0];
+        const byLanguage = locales.find((locale) => normalizeLocaleTag(locale).split('-')[0] === language);
+        return byLanguage ?? defaultLocale;
+    };
+}

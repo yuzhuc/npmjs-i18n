@@ -1,1 +1,134 @@
-"use strict";Object.defineProperty(exports,"__esModule",{value:!0}),exports.deepCompareKeys=exports.interpolate=exports.getNestedValue=exports.hasOwn=void 0,exports.resolveNode=O,exports.resolveMessage=K,exports.formatMessage=j,exports.missingKeysIn=m,exports.flattenKeys=b,exports.placeholdersIn=p,exports.placeholderMismatches=$;const k=require("./message.js"),v=(e,n)=>Object.prototype.hasOwnProperty.call(e,n);exports.hasOwn=v;const M=e=>typeof e=="string"?e.split("."):e;function w(e,n){let t=e;for(const s of M(n)){if(typeof t!="object"||!(0,exports.hasOwn)(t,s))return;t=t[s]}return t}function O(e,n){return w(e,n)}exports.getNestedValue=O;function K(e,n){const t=w(e,n);return typeof t=="string"?t:void 0}function j(e,n){return n?e.replace(/\{(\w+)\}/g,(t,s)=>(0,exports.hasOwn)(n,s)?String(n[s]):t):e}exports.interpolate=j;function m(e,n){const t=[],s=(c,r,l)=>{for(const o of Object.keys(c)){const u=l?`${l}.${o}`:o;if(!(0,exports.hasOwn)(r,o)){t.push(u);continue}const i=c[o],f=r[o];typeof i=="object"&&typeof f=="object"?s(i,f,u):typeof i!=typeof f&&t.push(u)}};return s(e,n,""),t}exports.deepCompareKeys=m;function b(e,n=""){const t=[];for(const s of Object.keys(e)){const c=n?`${n}.${s}`:s,r=e[s];typeof r=="string"?t.push(c):t.push(...b(r,c))}return t}function p(e){const n=new Set;for(const t of(0,k.stripQuoted)(e).matchAll(/\{\s*([A-Za-z0-9_][\w.-]*)\s*(?=[,}])/g))n.add(t[1]);return[...n]}function $(e,n){const t=[],s=(c,r,l)=>{for(const o of Object.keys(c)){const u=l?`${l}.${o}`:o;if(!(0,exports.hasOwn)(r,o))continue;const i=c[o],f=r[o];if(typeof i=="object"&&typeof f=="object"){s(i,f,u);continue}if(typeof i!="string"||typeof f!="string")continue;const d=p(i),y=p(f),h=d.filter(a=>!y.includes(a)),g=y.filter(a=>!d.includes(a));(h.length>0||g.length>0)&&t.push({key:u,missing:h,surplus:g})}};return s(e,n,""),t}
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.hasOwn = void 0;
+exports.resolveNode = resolveNode;
+exports.resolveMessage = resolveMessage;
+exports.formatMessage = formatMessage;
+exports.missingKeysIn = missingKeysIn;
+exports.flattenKeys = flattenKeys;
+exports.placeholdersIn = placeholdersIn;
+exports.placeholderMismatches = placeholderMismatches;
+exports.isMessageTree = isMessageTree;
+exports.checkDictionaries = checkDictionaries;
+const message_js_1 = require("./message.js");
+const hasOwn = (target, key) => Object.prototype.hasOwnProperty.call(target, key);
+exports.hasOwn = hasOwn;
+const toParts = (key) => typeof key === 'string' ? key.split('.') : key;
+function walkNode(messages, key) {
+    let node = messages;
+    for (const part of toParts(key)) {
+        if (typeof node !== 'object' || !(0, exports.hasOwn)(node, part))
+            return undefined;
+        node = node[part];
+    }
+    return node;
+}
+function resolveNode(messages, key) {
+    return walkNode(messages, key);
+}
+function resolveMessage(messages, key) {
+    const node = walkNode(messages, key);
+    return typeof node === 'string' ? node : undefined;
+}
+function formatMessage(template, values) {
+    if (!values)
+        return template;
+    return template.replace(/\{(\w+)\}/g, (raw, name) => (0, exports.hasOwn)(values, name) ? String(values[name]) : raw);
+}
+function missingKeysIn(reference, target) {
+    const missing = [];
+    const visit = (ref, tgt, path) => {
+        for (const key of Object.keys(ref)) {
+            const full = path ? `${path}.${key}` : key;
+            if (!(0, exports.hasOwn)(tgt, key)) {
+                missing.push(full);
+                continue;
+            }
+            const expected = ref[key];
+            const actual = tgt[key];
+            if (typeof expected === 'object' && typeof actual === 'object') {
+                visit(expected, actual, full);
+            }
+            else if (typeof expected !== typeof actual) {
+                missing.push(full);
+            }
+        }
+    };
+    visit(reference, target, '');
+    return missing;
+}
+function flattenKeys(messages, prefix = '') {
+    const keys = [];
+    for (const key of Object.keys(messages)) {
+        const full = prefix ? `${prefix}.${key}` : key;
+        const value = messages[key];
+        if (typeof value === 'string') {
+            keys.push(full);
+        }
+        else {
+            for (const nested of flattenKeys(value, full))
+                keys.push(nested);
+        }
+    }
+    return keys;
+}
+function placeholdersIn(message) {
+    const names = new Set();
+    for (const match of (0, message_js_1.stripQuoted)(message).matchAll(/\{\s*([A-Za-z0-9_][\w.-]*)\s*(?=[,}])/g)) {
+        names.add(match[1]);
+    }
+    return [...names];
+}
+function placeholderMismatches(reference, target) {
+    const result = [];
+    const visit = (ref, tgt, path) => {
+        for (const key of Object.keys(ref)) {
+            const full = path ? `${path}.${key}` : key;
+            if (!(0, exports.hasOwn)(tgt, key))
+                continue;
+            const expected = ref[key];
+            const actual = tgt[key];
+            if (typeof expected === 'object' && typeof actual === 'object') {
+                visit(expected, actual, full);
+                continue;
+            }
+            if (typeof expected !== 'string' || typeof actual !== 'string')
+                continue;
+            const want = placeholdersIn(expected);
+            const got = placeholdersIn(actual);
+            const missing = want.filter((name) => !got.includes(name));
+            const surplus = got.filter((name) => !want.includes(name));
+            if (missing.length > 0 || surplus.length > 0)
+                result.push({ key: full, missing, surplus });
+        }
+    };
+    visit(reference, target, '');
+    return result;
+}
+function isMessageTree(value) {
+    if (value === null || typeof value !== 'object' || Array.isArray(value))
+        return false;
+    return Object.values(value).every((entry) => typeof entry === 'string' || isMessageTree(entry));
+}
+function checkDictionaries(locales, defaultLocale, messageReport, placeholderReport, isLoaded = () => true) {
+    if (typeof process === 'undefined' || process.env.NODE_ENV !== 'development')
+        return;
+    for (const locale of locales) {
+        if (locale === defaultLocale || !isLoaded(locale))
+            continue;
+        const { missing, surplus } = messageReport(locale);
+        if (missing.length > 0) {
+            console.warn(`[i18n] Missing keys in "${locale}": ${missing.join(', ')}`);
+        }
+        if (surplus.length > 0) {
+            console.warn(`[i18n] Keys in "${locale}" are absent from "${defaultLocale}": ${surplus.join(', ')}`);
+        }
+        for (const { key, missing: gone, surplus: extra } of placeholderReport(locale)) {
+            const parts = [
+                gone.length === 0 ? '' : `missing ${gone.map((name) => `{${name}}`).join(', ')}`,
+                extra.length === 0 ? '' : `unexpected ${extra.map((name) => `{${name}}`).join(', ')}`,
+            ].filter((part) => part !== '');
+            console.warn(`[i18n] "${key}" in "${locale}" does not match "${defaultLocale}": ${parts.join('; ')}`);
+        }
+    }
+}

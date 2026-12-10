@@ -1,1 +1,27 @@
-"use strict";Object.defineProperty(exports,"__esModule",{value:!0}),exports.resolveLocaleParam=n,exports.assertLocaleParam=s;async function n(e,t="locale"){const r=e!==null&&typeof e=="object"&&"then"in e?await e:e;let o=r?.[t];if(o===void 0&&t!=="locale"&&(o=r?.locale),Array.isArray(o)&&(o=o[0]),typeof o!="string"||o.length===0)throw new Error(`[i18n] missing "${t}" route param; expected app/[${t}]/\u2026 structure.`);return o}function s(e,t="locale"){if(e!==null&&typeof e=="object"&&"then"in e)throw new Error(`[i18n] "${t}" is a Promise here; await it first or use resolveLocaleParam().`);const i=e;let r=typeof e=="string"?e:i?.[t];if(r===void 0&&t!=="locale"&&(r=i?.locale),Array.isArray(r)&&(r=r[0]),typeof r!="string"||r.length===0)throw new Error(`[i18n] missing "${t}" route param; expected app/[${t}]/\u2026 structure.`);return r}
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.resolveLocaleParam = resolveLocaleParam;
+exports.assertLocaleParam = assertLocaleParam;
+function readParam(params, paramName) {
+    let raw = params?.[paramName];
+    if (raw === undefined && paramName !== 'locale')
+        raw = params?.locale;
+    if (Array.isArray(raw))
+        raw = raw[0];
+    if (typeof raw !== 'string' || raw.length === 0) {
+        throw new Error(`[i18n] missing "${paramName}" route param; expected app/[${paramName}]/… structure.`);
+    }
+    return raw;
+}
+async function resolveLocaleParam(value, paramName = 'locale') {
+    const awaited = value !== null && typeof value === 'object' && 'then' in value ? await value : value;
+    return readParam(awaited, paramName);
+}
+function assertLocaleParam(value, paramName = 'locale') {
+    if (value !== null && typeof value === 'object' && 'then' in value) {
+        throw new Error(`[i18n] "${paramName}" is a Promise here; await it first or use resolveLocaleParam().`);
+    }
+    if (typeof value === 'string')
+        return readParam({ [paramName]: value }, paramName);
+    return readParam(value, paramName);
+}

@@ -1,13 +1,11 @@
 import type { I18n } from './core.js';
 import type { MessageTree } from './internal/types.js';
+import { type LocaleDomain, type RedirectOptions } from './routing.js';
 import type { TranslatorFor, Widen } from './internal/types.js';
-import { buildPageMetadata, type HreflangMap, type OgLocaleMap, type PageMetadataInput, type TrailingSlash } from './seo.js';
+import { buildPageMetadata, type DomainSeoOptions, type HreflangMap, type OgLocaleMap, type PageMetadataInput, type TrailingSlash } from './seo.js';
 export type NextParams = Promise<Record<string, string | string[]>> | Record<string, string | string[]>;
 export type ParamOptions = {
     param?: string;
-};
-type AnyDict = {
-    readonly [K in string]: MessageTree;
 };
 export declare function i18nStaticParams<L extends string, M extends {
     readonly [K in L]: MessageTree;
@@ -18,7 +16,6 @@ export declare function getI18n<L extends string, M extends {
     locale: L;
     t: TranslatorFor<M[D], undefined>;
     dictionary: Widen<M[D]>;
-    dict: Widen<M[D]>;
 }>;
 export declare function getI18nLocale<L extends string, M extends {
     readonly [K in L]: MessageTree;
@@ -26,8 +23,7 @@ export declare function getI18nLocale<L extends string, M extends {
 export declare function getI18nLocaleOrNull<L extends string, M extends {
     readonly [K in L]: MessageTree;
 }, D extends L>(params: NextParams, i18n: I18n<L, M, D>, options?: ParamOptions): Promise<L | null>;
-export type { AnyDict };
-export type LocaleMetadataOptions<L extends string, Dict> = ParamOptions & {
+export type LocaleMetadataOptions<L extends string, Dict> = ParamOptions & DomainSeoOptions<L> & {
     path: string;
     strict?: boolean;
     baseUrl?: string;
@@ -54,6 +50,11 @@ export type LocaleMiddlewareOptions = {
     trailingSlash?: 'never' | 'always';
     ignore?: RegExp;
     status?: number;
+    strategy?: RedirectOptions['strategy'];
+    setCookie?: boolean;
+    secure?: boolean;
+    domains?: readonly LocaleDomain<string>[];
+    protocol?: string;
 };
 export declare function createLocaleMiddleware<L extends string, M extends {
     readonly [K in L]: MessageTree;

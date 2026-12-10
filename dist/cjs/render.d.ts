@@ -1,12 +1,13 @@
 import type { I18n } from './core.js';
 import type { MessageTree, TranslatorFor } from './internal/types.js';
-import { type TrailingSlash } from './routing.js';
+import { type RedirectOptions, type TrailingSlash } from './routing.js';
 export type RenderMode = 'ssg' | 'isr' | 'ssr' | 'csr' | 'ppr';
 export type RenderOptions = {
     param?: string;
     paths?: readonly string[];
     landingPath?: string;
     trailingSlash?: TrailingSlash;
+    strategy?: RedirectOptions['strategy'];
 };
 export type RenderPlan<L extends string, Mode extends RenderMode = RenderMode> = {
     mode: Mode;
@@ -37,9 +38,6 @@ export type IsrPlan<L extends string> = RenderPlan<L, 'isr'>;
 export declare function createIsrPlan<L extends string, M extends {
     readonly [K in L]: MessageTree;
 }, D extends L = L>(i18n: I18n<L, M, D>, options?: RenderOptions): IsrPlan<L>;
-export declare function isrLocale<L extends string, M extends {
-    readonly [K in L]: MessageTree;
-}, D extends L = L>(i18n: I18n<L, M, D>, raw: string | null | undefined): L | null;
 export type PprPlan<L extends string> = RenderPlan<L, 'ppr'>;
 export declare function createPprPlan<L extends string, M extends {
     readonly [K in L]: MessageTree;
@@ -48,6 +46,7 @@ export type LocaleStoreOptions = {
     locale?: string;
     cookie?: string;
     persist?: boolean;
+    detect?: boolean;
 };
 export declare function createLocaleStore<L extends string, M extends {
     readonly [K in L]: MessageTree;

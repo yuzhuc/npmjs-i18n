@@ -1,5 +1,6 @@
 import { type Component, type ComputedRef, type Plugin, type PropType, type Ref, type VNode } from 'vue';
-import type { I18n } from './core.js';
+import type { I18n, LocaleSwitch } from './core.js';
+import { type RedirectOptions } from './routing.js';
 import type { MessageTree, NamespaceOf, TranslateOptions, TranslatorFor, Values, Widen } from './internal/types.js';
 export type VueI18nContext<L extends string = string, D = MessageTree> = {
     locale: Ref<L>;
@@ -12,19 +13,27 @@ type LooseTranslator = (key: string, values?: Values, options?: TranslateOptions
 export type RouteLocationLike = {
     path: string;
     params?: Record<string, string | string[] | undefined>;
+    query?: Record<string, string | string[] | null | undefined>;
+    hash?: string;
 };
 export type RouteRedirect = {
     path: string;
+    query?: RouteLocationLike['query'];
+    hash?: string;
 };
 export type RouterLike = {
     beforeEach(guard: (to: RouteLocationLike) => RouteRedirect | void): unknown;
 };
 export type VueI18nPluginOptions = {
     locale?: string;
+    detect?: boolean;
+    cookie?: string;
+    persist?: boolean;
     router?: RouterLike;
     param?: string;
     landingPath?: string;
     trailingSlash?: 'never' | 'always';
+    strategy?: RedirectOptions['strategy'];
 };
 export declare function createI18nPlugin<L extends string, M extends {
     readonly [K in L]: MessageTree;
@@ -35,6 +44,11 @@ export declare function useSetLocale(): (locale: string) => void;
 export declare function useTranslations<L extends string, M extends {
     readonly [K in L]: MessageTree;
 }, D extends L, NS extends NamespaceOf<M[D]> | undefined = undefined>(i18n: I18n<L, M, D>, namespace?: NS): TranslatorFor<M[D], NS>;
+export declare function useLazyLocale<L extends string>(localeSwitch: LocaleSwitch<L>): {
+    locale: Ref<L>;
+    isLoading: ComputedRef<boolean>;
+    switchLocale: (locale: L) => Promise<boolean>;
+};
 export declare function useFormatter(options?: {
     timeZone?: string;
 }): ComputedRef<{
@@ -104,11 +118,11 @@ export declare const Trans: import("vue").DefineComponent<import("vue").ExtractP
         default: undefined;
     };
 }>> & Readonly<{}>, {
+    t: LooseTranslator;
+    id: string;
     text: string;
     values: Values;
-    t: LooseTranslator;
-    components: VueTransComponents;
-    id: string;
     options: TranslateOptions;
+    components: VueTransComponents;
 }, {}, {}, {}, string, import("vue").ComponentProvideOptions, true, {}, any>;
 export {};

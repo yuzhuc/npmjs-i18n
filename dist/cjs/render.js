@@ -1,1 +1,89 @@
-"use strict";Object.defineProperty(exports,"__esModule",{value:!0}),exports.localeParams=g,exports.localeRoutes=h,exports.staticLocale=P,exports.createRenderPlan=f,exports.createSsgPlan=m,exports.createIsrPlan=S,exports.isrLocale=v,exports.createPprPlan=k,exports.createLocaleStore=_;const i=require("./routing.js");function g(r,e={}){const a=e.param??"locale";return r.locales.map(n=>({[a]:n}))}function p(r){const e=r.startsWith("/")?r:`/${r}`;return e==="/"?"":e.replace(/\/+$/,"")}function h(r,e,a={}){const n=a.landingPath===void 0?"":p(a.landingPath),t=[];for(const o of r.locales)for(const l of e){const d=l==="/"?n:p(l);t.push((0,i.withTrailingSlash)(`/${o}${d}`,a.trailingSlash))}return t}function P(r,e){return e!=null&&r.hasLocale(e)?e:null}function f(r,e,a={}){const n=e==="ssg"||e==="isr"||e==="ppr";return{mode:e,dynamicParams:e==="isr",params:n?g(r,a):[],routes:n?h(r,a.paths??["/"],a):[],resolveLocale:n?t=>P(r,t):t=>r.resolveLocale(t)}}function m(r,e={}){return f(r,"ssg",e)}function S(r,e={}){return f(r,"isr",e)}function v(r,e){return P(r,e)}function k(r,e={}){return f(r,"ppr",e)}function _(r,e={}){const a=e.cookie??i.LOCALE_COOKIE,n=e.locale??(typeof document>"u"?void 0:(0,i.readLocaleCookie)(document.cookie,a));let t=r.resolveLocale(n);const o=new Set,l=new Map;function d(c){const s=r.resolveLocale(c);if(s!==t){t=s,e.persist!==!1&&(0,i.writeLocaleCookie)(s,{name:a});for(const L of o)L()}}return{getLocale:()=>t,setLocale:d,subscribe(c){return o.add(c),()=>o.delete(c)},t:(c,s,L)=>{let u=l.get(t);return u===void 0&&(u=r.createTranslator(t),l.set(t,u)),u(c,s,L)}}}
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.localeParams = localeParams;
+exports.localeRoutes = localeRoutes;
+exports.staticLocale = staticLocale;
+exports.createRenderPlan = createRenderPlan;
+exports.createSsgPlan = createSsgPlan;
+exports.createIsrPlan = createIsrPlan;
+exports.createPprPlan = createPprPlan;
+exports.createLocaleStore = createLocaleStore;
+const routing_js_1 = require("./routing.js");
+function localeParams(i18n, options = {}) {
+    const param = options.param ?? 'locale';
+    return i18n.locales.map((locale) => ({ [param]: locale }));
+}
+function localeRoutes(i18n, paths, options = {}) {
+    const landing = options.landingPath === undefined ? '' : (0, routing_js_1.normalizeLanding)(options.landingPath);
+    const routes = [];
+    const bareDefault = options.strategy === 'as-needed';
+    for (const locale of i18n.locales) {
+        for (const path of paths) {
+            const suffix = path === '/' ? landing : (0, routing_js_1.normalizeLanding)(path);
+            const route = bareDefault && locale === i18n.defaultLocale
+                ? suffix === '' ? '/' : suffix
+                : `/${locale}${suffix}`;
+            routes.push((0, routing_js_1.withTrailingSlash)(route, options.trailingSlash));
+        }
+    }
+    return routes;
+}
+function staticLocale(i18n, raw) {
+    return raw != null && i18n.hasLocale(raw) ? raw : null;
+}
+function createRenderPlan(i18n, mode, options = {}) {
+    const prerendered = mode === 'ssg' || mode === 'isr' || mode === 'ppr';
+    return {
+        mode,
+        dynamicParams: (mode === 'isr'),
+        params: prerendered ? localeParams(i18n, options) : [],
+        routes: prerendered ? localeRoutes(i18n, options.paths ?? ['/'], options) : [],
+        resolveLocale: prerendered
+            ? (raw) => staticLocale(i18n, raw)
+            : (raw) => i18n.resolveLocale(raw),
+    };
+}
+function createSsgPlan(i18n, options = {}) {
+    return createRenderPlan(i18n, 'ssg', options);
+}
+function createIsrPlan(i18n, options = {}) {
+    return createRenderPlan(i18n, 'isr', options);
+}
+function createPprPlan(i18n, options = {}) {
+    return createRenderPlan(i18n, 'ppr', options);
+}
+function browserLanguages() {
+    if (typeof navigator === 'undefined')
+        return null;
+    return navigator.languages.length > 0 ? navigator.languages.join(',') : navigator.language;
+}
+function createLocaleStore(i18n, options = {}) {
+    const cookie = options.cookie ?? routing_js_1.LOCALE_COOKIE;
+    const stored = options.locale ??
+        (typeof document === 'undefined' ? undefined : (0, routing_js_1.readLocaleCookie)(document.cookie, cookie));
+    const detected = stored ?? (options.detect === true ? (0, routing_js_1.negotiateLocale)(i18n, browserLanguages()) : undefined);
+    let current = i18n.resolveLocale(detected);
+    const listeners = new Set();
+    function setLocale(locale) {
+        const resolved = i18n.resolveLocale(locale);
+        if (resolved === current)
+            return;
+        current = resolved;
+        if (options.persist !== false)
+            (0, routing_js_1.writeLocaleCookie)(resolved, { name: cookie });
+        for (const listener of listeners)
+            listener();
+    }
+    return {
+        getLocale: () => current,
+        setLocale,
+        subscribe(listener) {
+            listeners.add(listener);
+            return () => listeners.delete(listener);
+        },
+        t: ((key, values, translateOptions) => {
+            const translate = i18n.createTranslator(current);
+            return translate(key, values, translateOptions);
+        }),
+    };
+}

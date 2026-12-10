@@ -1,1 +1,173 @@
-"use strict";Object.defineProperty(exports,"__esModule",{value:!0}),exports.Trans=void 0,exports.createI18nPlugin=x,exports.useI18n=c,exports.useLocale=b,exports.useSetLocale=P,exports.useTranslations=S,exports.useFormatter=I;const r=require("vue"),v=require("./core.js"),L=require("./format.js"),h=require("./routing.js"),_=require("./internal/rich.js");function j(){return typeof navigator>"u"?null:navigator.languages.length>0?navigator.languages.join(","):navigator.language}function T(){return typeof document>"u"?null:(0,h.readLocaleCookie)(document.cookie)}const y=Symbol("@yuzhuc/i18n");function x(e,t={}){return{install(a){const n=(0,r.ref)(e.resolveLocale(t.locale)),o=new Map,s=(i,u,f)=>{let l=o.get(n.value);return l===void 0&&(l=e.createTranslator(n.value),o.set(n.value,l)),l(i,u,f)},d={locale:n,dir:(0,r.computed)(()=>(0,v.getLocaleDirection)(n.value)),dictionary:(0,r.computed)(()=>e.getMessages(n.value)),t:s,setLocale:i=>{n.value=e.resolveLocale(i)}};if(a.provide(y,d),a.config.globalProperties.$t=s,a.config.globalProperties.$i18n=d,t.router!==void 0){const i=t.param??"locale";t.router.beforeEach(u=>{const f=(0,h.planLocaleRedirect)(e,u.path,j(),{preference:T(),landingPath:t.landingPath,trailingSlash:t.trailingSlash});if(f!==null)return{path:f};const l=u.params?.[i],g=Array.isArray(l)?l[0]:l;g!==void 0&&e.hasLocale(g)&&(n.value=g)})}}}}function c(){const e=(0,r.inject)(y,null);if(e==null)throw new Error("[i18n] useI18n() called outside an app with createI18nPlugin installed.");return e}function b(){return c().locale}function P(){return c().setLocale}function S(e,t){const{locale:a}=c(),n=new Map;return(s,d,i)=>{let u=n.get(a.value);return u===void 0&&(u=e.createTranslator(a.value,t),n.set(a.value,u)),u(s,d,i)}}function I(e={}){const{locale:t}=c(),a=e.timeZone;return(0,r.computed)(()=>(0,L.createFormatter)(t.value,{timeZone:a}))}function m(e,t){const a=[];for(const n of e){if(n.kind==="text"){a.push((0,r.createTextVNode)(n.value));continue}const o=t[n.name];if(o===void 0){a.push((0,r.createTextVNode)(n.selfClosing?`<${n.name}/>`:`<${n.name}>`)),n.selfClosing||a.push(...m(n.children,t),(0,r.createTextVNode)(`</${n.name}>`));continue}a.push(n.selfClosing?(0,r.h)(o):(0,r.h)(o,null,m(n.children,t)))}return a}exports.Trans=(0,r.defineComponent)({name:"YuzhucTrans",props:{t:{type:Function,default:void 0},id:{type:String,default:void 0},text:{type:String,default:void 0},values:{type:Object,default:void 0},options:{type:Object,default:void 0},components:{type:Object,default:void 0}},setup(e){return()=>{const t=e.text!==void 0?(0,v.formatMessage)(e.text,e.values):e.t!==void 0&&e.id!==void 0?e.t(e.id,e.values,e.options):e.id!==void 0?(0,v.formatMessage)(String(e.id),e.values):"";return e.components===void 0?t:(0,r.h)(r.Fragment,null,m((0,_.parseRich)(t),e.components))}}});
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.Trans = void 0;
+exports.createI18nPlugin = createI18nPlugin;
+exports.useI18n = useI18n;
+exports.useLocale = useLocale;
+exports.useSetLocale = useSetLocale;
+exports.useTranslations = useTranslations;
+exports.useLazyLocale = useLazyLocale;
+exports.useFormatter = useFormatter;
+const vue_1 = require("vue");
+const core_js_1 = require("./core.js");
+const dictionary_js_1 = require("./internal/dictionary.js");
+const format_js_1 = require("./format.js");
+const routing_js_1 = require("./routing.js");
+const rich_js_1 = require("./internal/rich.js");
+function navigatorLanguages() {
+    if (typeof navigator === 'undefined')
+        return null;
+    return navigator.languages.length > 0 ? navigator.languages.join(',') : navigator.language;
+}
+function storedLocale() {
+    if (typeof document === 'undefined')
+        return null;
+    return (0, routing_js_1.readLocaleCookie)(document.cookie);
+}
+const I18N_KEY = Symbol('@yuzhuc/i18n');
+function createI18nPlugin(i18n, options = {}) {
+    return {
+        install(app) {
+            const detected = options.locale ??
+                (options.detect === true
+                    ? (0, routing_js_1.negotiateLocale)(i18n, navigatorLanguages(), { preference: storedLocale() })
+                    : undefined);
+            const locale = (0, vue_1.ref)(i18n.resolveLocale(detected));
+            const translate = (key, values, translateOptions) => {
+                const translator = i18n.createTranslator(locale.value);
+                return translator(key, values, translateOptions);
+            };
+            const cookie = options.cookie ?? routing_js_1.LOCALE_COOKIE;
+            const persist = options.persist !== false;
+            const context = {
+                locale,
+                dir: (0, vue_1.computed)(() => (0, core_js_1.getLocaleDirection)(locale.value)),
+                dictionary: (0, vue_1.computed)(() => i18n.getMessages(locale.value)),
+                t: translate,
+                setLocale: (next) => {
+                    locale.value = i18n.resolveLocale(next);
+                    if (persist)
+                        (0, routing_js_1.writeLocaleCookie)(locale.value, { name: cookie });
+                },
+            };
+            app.provide(I18N_KEY, context);
+            app.config.globalProperties.$t = translate;
+            app.config.globalProperties.$i18n = context;
+            if (options.router !== undefined) {
+                const param = options.param ?? 'locale';
+                options.router.beforeEach((to) => {
+                    const target = (0, routing_js_1.planLocaleRedirect)(i18n, to.path, navigatorLanguages(), {
+                        preference: storedLocale(),
+                        landingPath: options.landingPath,
+                        trailingSlash: options.trailingSlash,
+                        strategy: options.strategy,
+                    });
+                    if (target !== null) {
+                        if (persist &&
+                            (0, routing_js_1.stripLocale)(i18n, to.path) === null &&
+                            (0, routing_js_1.normalizeLocalePath)(i18n, to.path) === null) {
+                            (0, routing_js_1.writeLocaleCookie)((0, routing_js_1.stripLocale)(i18n, target)?.locale ?? i18n.defaultLocale, {
+                                name: cookie,
+                            });
+                        }
+                        const redirect = { path: target };
+                        if (to.query !== undefined)
+                            redirect.query = to.query;
+                        if (to.hash !== undefined)
+                            redirect.hash = to.hash;
+                        return redirect;
+                    }
+                    const raw = to.params?.[param];
+                    const value = Array.isArray(raw) ? raw[0] : raw;
+                    if (value !== undefined && i18n.hasLocale(value))
+                        locale.value = value;
+                    return undefined;
+                });
+            }
+        },
+    };
+}
+function useI18n() {
+    const context = (0, vue_1.inject)(I18N_KEY, null);
+    if (context == null) {
+        throw new Error('[i18n] useI18n() called outside an app with createI18nPlugin installed.');
+    }
+    return context;
+}
+function useLocale() {
+    return useI18n().locale;
+}
+function useSetLocale() {
+    return useI18n().setLocale;
+}
+function useTranslations(i18n, namespace) {
+    const { locale } = useI18n();
+    const translate = (key, values, translateOptions) => {
+        const translator = i18n.createTranslator(locale.value, namespace);
+        return translator(key, values, translateOptions);
+    };
+    return translate;
+}
+function useLazyLocale(localeSwitch) {
+    const { locale, setLocale } = useI18n();
+    const state = (0, vue_1.shallowRef)(localeSwitch.getState());
+    (0, vue_1.onUnmounted)(localeSwitch.subscribe(() => {
+        state.value = localeSwitch.getState();
+    }));
+    async function switchLocale(target) {
+        const applied = await localeSwitch.switchLocale(target);
+        if (applied)
+            setLocale(target);
+        return applied;
+    }
+    return { locale, isLoading: (0, vue_1.computed)(() => state.value.isLoading), switchLocale };
+}
+function useFormatter(options = {}) {
+    const { locale } = useI18n();
+    const timeZone = options.timeZone;
+    return (0, vue_1.computed)(() => (0, format_js_1.createFormatter)(locale.value, { timeZone }));
+}
+function renderVueRich(nodes, components) {
+    const out = [];
+    for (const node of nodes) {
+        if (node.kind === 'text') {
+            out.push((0, vue_1.createTextVNode)(node.value));
+            continue;
+        }
+        const component = (0, dictionary_js_1.hasOwn)(components, node.name) ? components[node.name] : undefined;
+        if (component === undefined) {
+            out.push((0, vue_1.createTextVNode)(node.selfClosing ? `<${node.name}/>` : `<${node.name}>`));
+            if (!node.selfClosing) {
+                out.push(...renderVueRich(node.children, components), (0, vue_1.createTextVNode)(`</${node.name}>`));
+            }
+            continue;
+        }
+        out.push(node.selfClosing ? (0, vue_1.h)(component) : (0, vue_1.h)(component, null, renderVueRich(node.children, components)));
+    }
+    return out;
+}
+exports.Trans = (0, vue_1.defineComponent)({
+    name: 'YuzhucTrans',
+    props: {
+        t: { type: Function, default: undefined },
+        id: { type: String, default: undefined },
+        text: { type: String, default: undefined },
+        values: { type: Object, default: undefined },
+        options: { type: Object, default: undefined },
+        components: { type: Object, default: undefined },
+    },
+    setup(props) {
+        return () => {
+            const message = props.text !== undefined
+                ? (0, core_js_1.formatMessage)(props.text, props.values)
+                : props.t !== undefined && props.id !== undefined
+                    ? props.t(props.id, props.values, props.options)
+                    : props.id !== undefined
+                        ? (0, core_js_1.formatMessage)(String(props.id), props.values)
+                        : '';
+            return props.components === undefined
+                ? message
+                : (0, vue_1.h)(vue_1.Fragment, null, renderVueRich((0, rich_js_1.parseRich)(message), props.components));
+        };
+    },
+});

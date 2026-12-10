@@ -1,18 +1,24 @@
 import type { I18n, MessagesByLocale } from './core.js';
+import { type LocaleDomain, type RedirectOptions, type TrailingSlash } from './routing.js';
+export type { TrailingSlash };
 export type Alternates = {
     canonical: string;
     languages: Record<string, string>;
 };
 export declare function getBaseUrl(domain?: string | null): string;
-export type TrailingSlash = 'never' | 'always';
 export type HreflangMap<L extends string> = Partial<Record<L, string>>;
 export declare function normalizePath(path: string, trailingSlash?: TrailingSlash): string;
+export type DomainSeoOptions<L extends string> = {
+    domains?: readonly LocaleDomain<L>[];
+    protocol?: string;
+    strategy?: RedirectOptions['strategy'];
+};
 export declare function generateAlternates<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, path: string, options?: {
     baseUrl?: string;
     locale?: string;
     trailingSlash?: TrailingSlash;
     hreflangMap?: HreflangMap<L>;
-}): Alternates;
+} & DomainSeoOptions<L>): Alternates;
 export type SitemapEntry = {
     url: string;
     lastModified?: Date | string;
@@ -21,18 +27,44 @@ export type SitemapEntry = {
     alternates?: {
         languages: Record<string, string>;
     };
+    images?: string[];
 };
 export type SitemapRoute = {
     path: string;
     lastModified?: Date | string;
     changeFrequency?: SitemapEntry['changeFrequency'];
     priority?: number;
+    images?: string[];
 };
 export declare function generateSitemap<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, routes: readonly SitemapRoute[], options?: {
     baseUrl?: string;
     trailingSlash?: TrailingSlash;
     hreflangMap?: HreflangMap<L>;
-}): SitemapEntry[];
+} & DomainSeoOptions<L>): SitemapEntry[];
+export type SitemapIndexEntry = {
+    url: string;
+    lastModified?: Date | string;
+};
+export declare function splitSitemapRoutes<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, routes: readonly SitemapRoute[], maxUrls?: number): SitemapRoute[][];
+export declare function serializeSitemap(entries: readonly SitemapEntry[]): string;
+export declare function serializeSitemapIndex(sitemaps: readonly SitemapIndexEntry[]): string;
+export type BreadcrumbItem = {
+    name: string;
+    item?: string;
+};
+export type BreadcrumbJsonLd = {
+    '@context': 'https://schema.org';
+    '@type': 'BreadcrumbList';
+    itemListElement: Array<{
+        '@type': 'ListItem';
+        position: number;
+        name: string;
+        item?: string;
+    }>;
+};
+export declare function generateBreadcrumbJsonLd(items: readonly BreadcrumbItem[], options?: {
+    baseUrl?: string;
+}): BreadcrumbJsonLd;
 export type OgLocaleMap<L extends string> = Partial<Record<L, string>>;
 export declare function getOgLocale<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, locale: string, map?: OgLocaleMap<L>): string;
 export declare function getOgLocaleAlternates<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, locale: string, map?: OgLocaleMap<L>): string[];
@@ -52,6 +84,7 @@ export declare function generateRobots(options?: {
     rules?: RobotsRules | RobotsRules[];
     host?: string;
 }): Robots;
+export declare function serializeRobots(robots: Robots): string;
 export type PageMetadataInput<L extends string> = {
     title?: string;
     description?: string;
@@ -69,7 +102,7 @@ export type PageMetadataInput<L extends string> = {
     ogLocaleMap?: OgLocaleMap<L>;
     hreflangMap?: HreflangMap<L>;
     trailingSlash?: TrailingSlash;
-};
+} & DomainSeoOptions<L>;
 export declare function buildPageMetadata<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, input: PageMetadataInput<L>): {
     title?: string;
     description?: string;
@@ -82,11 +115,12 @@ export declare function createSeo<L extends string, M extends MessagesByLocale<L
         locale?: string;
         trailingSlash?: TrailingSlash;
         hreflangMap?: HreflangMap<L>;
-    }) => Alternates;
-    generateSitemap: (routes: readonly SitemapRoute[], baseUrl?: string, trailingSlash?: TrailingSlash, hreflangMap?: HreflangMap<L>) => SitemapEntry[];
+    } & DomainSeoOptions<L>) => Alternates;
+    generateSitemap: (routes: readonly SitemapRoute[], baseUrl?: string, trailingSlash?: TrailingSlash, hreflangMap?: HreflangMap<L>, domains?: readonly LocaleDomain<L>[], protocol?: string, strategy?: RedirectOptions['strategy']) => SitemapEntry[];
+    splitSitemapRoutes: (routes: readonly SitemapRoute[], maxUrls?: number) => SitemapRoute[][];
     getOgLocale: (locale: string, map?: OgLocaleMap<L>) => string;
     getOgLocaleAlternates: (locale: string, map?: OgLocaleMap<L>) => string[];
-    buildPageMetadata: (input: Omit<PageMetadataInput<L>, "locale"> & {
+    buildPageMetadata: (input: Omit<PageMetadataInput<L>, 'locale'> & {
         locale: string;
     }) => {
         title?: string;

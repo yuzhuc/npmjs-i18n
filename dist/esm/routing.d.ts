@@ -19,6 +19,7 @@ export type RedirectOptions = NegotiateOptions & {
 export declare function withTrailingSlash(path: string, trailingSlash?: TrailingSlash): string;
 export declare function normalizeLocalePath<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string): string | null;
 export declare function planLocaleRedirect<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string, acceptLanguage: string | null | undefined, options?: RedirectOptions): string | null;
+export declare function normalizeLanding(path: string): string;
 export declare function stripLocale<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string): {
     locale: L;
     path: string;
@@ -26,14 +27,33 @@ export declare function stripLocale<L extends string, M extends MessagesByLocale
 export type SwitchLocaleOptions = {
     trailingSlash?: TrailingSlash;
     landingPath?: string;
+    strategy?: 'always' | 'as-needed';
 };
 export declare function switchLocalePath<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string, locale: L, options?: SwitchLocaleOptions): string;
+export type LocaleDomain<L extends string> = {
+    domain: string;
+    defaultLocale: L;
+    locales?: readonly L[];
+};
+export type DomainOptions<L extends string> = {
+    domains: readonly LocaleDomain<L>[];
+    protocol?: string;
+};
+export declare function normalizeHost(host: string): string;
+export declare function schemeOf(protocol?: string): string;
+export declare function localeFromHost<L extends string>(host: string | null | undefined, domains: readonly LocaleDomain<L>[]): L | null;
+export declare function hostForLocale<L extends string>(locale: L, domains: readonly LocaleDomain<L>[]): string | null;
+export declare function planDomainRedirect<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, host: string | null | undefined, pathname: string, acceptLanguage: string | null | undefined, options: NegotiateOptions & DomainOptions<L>): string | null;
+export declare function switchDomainUrl<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, host: string | null | undefined, pathname: string, locale: L, options: SwitchLocaleOptions & DomainOptions<L>): string;
 export declare const LOCALE_COOKIE = "NEXT_LOCALE";
 export declare function readLocaleCookie(cookieHeader: string | null | undefined, name?: string): string | null;
-export declare function writeLocaleCookie(locale: string, options?: {
+export type LocaleCookieOptions = {
     name?: string;
     maxAge?: number;
     path?: string;
     secure?: boolean;
-}): void;
+    domain?: string;
+};
+export declare function serializeLocaleCookie(locale: string, options?: LocaleCookieOptions): string;
+export declare function writeLocaleCookie(locale: string, options?: LocaleCookieOptions): void;
 export {};

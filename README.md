@@ -1,11 +1,17 @@
 # @yuzhuc/i18n
 
+[English](./README.en.md)
+
 一个核心、多个入口的 i18n 包：**编译期类型安全，运行期零依赖**。
 
 - `key` 和 `values` 都从字典推导，写错名字、漏传占位符都编译不过
 - 消息支持插值、内联复数、ICU（plural / select / selectordinal / number / date / time / 样式参数）
 - 路由协商、重定向、cookie 偏好、SEO（hreflang / sitemap / robots / JSON-LD）都在包里
 - 渲染模式齐全：SSG / ISR / PPR / SSR / CSR，React、Next、Vue 3、Nuxt 3 都有对应封装
+
+```sh
+npm i @yuzhuc/i18n
+```
 
 ## 入口
 
@@ -22,9 +28,52 @@
 | `@yuzhuc/i18n/format` | 日期 / 时间 / 数字 / 列表 / 时长 / 语言名 |
 | `@yuzhuc/i18n/seo` | hreflang、sitemap、robots、Open Graph、JSON-LD |
 | `@yuzhuc/i18n/head` | 直接喂给 `useHead()` 的 title / meta / link / script（Vue、Nuxt） |
-| `@yuzhuc/i18n/trans` | React 的 `<Trans>` 富文本组件 |
+| `@yuzhuc/i18n/react-trans` | React 的 `<Trans>` 富文本组件 |
 
 `react` 和 `vue` 都是**可选 peer**：只做服务端或只做路由，不必安装。
+
+## CLI
+
+```sh
+npx yuc-i18n init [dir] [--force]
+```
+
+在目标目录（默认 `./i18n`）生成四个框架无关的文件：
+
+```
+i18n/
+  config.ts          # locales / defaultLocale / displayNames
+  index.ts           # defineI18n 接线，export i18n
+  dictionaries/
+    en.json          # 空字典，自己填
+    zh.json          # 空字典，自己填
+```
+
+已存在的文件默认跳过，`--force` 才覆写。生成之后按下面接你用的框架。
+
+```sh
+npx yuc-i18n check [dir] [--default <locale>]
+```
+
+校验字典：逐个语言报缺键、多余键和占位符漂移，有问题就 exit 1，直接放 CI 里。默认跟 `en.json` 比（没有 `en` 就跟第一个文件比），`--default` 可指定。既认 `init` 生成的目录（含 `dictionaries/`），也认直接装着一堆 `.json` 的目录。每行末尾附带该语言的翻译完成度。
+
+```sh
+npx yuc-i18n sync [dir] [--default <locale>] [--write]
+```
+
+用默认语言的文本回填缺失的键。默认只预览，加 `--write` 才写盘。只增不改：形状不一致的键留给 `check` 和人工处理。
+
+```sh
+npx yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]
+```
+
+生成带重音的伪语言文件（默认 `qps-ploc.json`），用来做截图验收。默认只预览，加 `--write` 才写盘（`--force` 覆盖已有文件）。
+
+```sh
+npx yuc-i18n keys [dir] [--source <dir>] [--default <locale>]
+```
+
+扫描 `--source`（默认 `src/`）里的 `t('key')` 调用，报告默认字典里缺的 key（exit 1），以及没人引用的字典 key（只警告，exit 0）。假设一个文件只用一个 namespace：`useTranslations(i18n, 'home')` 下的 `t('title')` 会解析成 `home.title`。动态 key、`useTrans` 返回的自定义函数名、不含点的 `<Trans id>` 一律跳过，不猜。
 
 ## 快速开始
 
@@ -58,7 +107,8 @@ export const i18n = defineI18n({
 
 ```tsx
 // app/[locale]/layout.tsx
-import { getI18n, i18nStaticParams } from '@yuzhuc/i18n/next'
+import { notFound } from 'next/navigation'
+import { getI18n, getI18nLocaleOrNull, i18nStaticParams } from '@yuzhuc/i18n/next'
 import { I18nProvider } from '@yuzhuc/i18n/react'
 import { getLocaleDirection } from '@yuzhuc/i18n'
 import { i18n } from '@/i18n'
@@ -66,6 +116,8 @@ import { i18n } from '@/i18n'
 export const generateStaticParams = i18nStaticParams(i18n)
 
 export default async function LocaleLayout({ children, params }) {
+  // 未知语言直接 404：绝不在外语 URL 下渲染默认语言
+  if ((await getI18nLocaleOrNull(params, i18n)) === null) notFound()
   const { locale, dictionary } = await getI18n(params, i18n)
   return (
     <html lang={locale} dir={getLocaleDirection(locale)}>
@@ -78,6 +130,8 @@ export default async function LocaleLayout({ children, params }) {
   )
 }
 ```
+
+布局里的 `getI18nLocaleOrNull` 是 ISR 的闸：未知语言直接 404，否则默认语言的内容会被缓存到外语 URL 下（详见渲染模式）。
 
 服务端和客户端必须用**同一个来源**构造 Provider，否则预渲染 HTML 和客户端不一致。
 
@@ -115,6 +169,8 @@ t('greeting', { name: true })   // error — 只能是 string | number | Date
 
 `getMessages()` / `useDictionary(i18n)` 返回 `Widen<字典>`：key 结构保留，叶子是 `string` 而不是默认语言的字面量。
 
+公开类型用到 `NoInfer`，消费方需要 TypeScript >= 5.4。
+
 ## 消息语法
 
 ```ts
@@ -133,6 +189,8 @@ t('greeting', { name: true })   // error — 只能是 string | number | Date
 '{d, date, short}'                     // 1/15/24
 '{d, time, short}'
 ```
+
+> `<Trans>` 的 `text` 只做 `{name}` 简单插值；ICU 复数/选择必须走 `t` + `id`。
 
 - 复数规则来自 `Intl.PluralRules`，CLDR 覆盖的语言都对
 - 撇号按 ICU 的 `DOUBLE_OPTIONAL` 规则处理：`it's`、`l'article` 是普通文本，`'{'` / `'#'` 才转义
@@ -161,6 +219,18 @@ i18n.missingKeys('zh')        // 少了哪些 key
 i18n.surplusKeys('zh')        // 多了哪些 key
 i18n.placeholderReport('zh')  // 占位符不一致的条目
 i18n.hasKey('zh', 'home.title')
+```
+
+缺 key 上报：`defineI18n({ ..., onMissing: ({ locale, key }) => ... })`，每个 key 在每个 `t()` 上只报一次，`key` 为完整点路径；React 走 `<I18nProvider onMissing={...}>`。
+
+缺 key 兜底：`t('key', values, { defaultValue: '...' })` 在 key 哪儿都没有时渲染默认值（带 `values` 插值）；`onMissing` 照常触发。
+
+伪本地化：`pseudoLocalize(en)` 返回重音字母 + 约 33% 补长的字典副本，占位符、ICU 分支与引文结构不变，可直接渲染验证，截图一眼看出未翻译与截断。
+
+```ts
+import { pseudoLocalize } from '@yuzhuc/i18n'
+// 每条消息形如 [!! 重音正文 + ~~~ 补长 !!]，占位符与 ICU 分支原样保留
+const pseudo = pseudoLocalize(en)
 ```
 
 ## 路由与语言协商
@@ -194,6 +264,20 @@ switchLocalePath(i18n, '/en/settings', 'zh')   // '/zh/settings'
 switchLocalePath(i18n, '/', 'zh')              // '/zh'
 ```
 
+默认语言不想带前缀时传 `strategy: 'as-needed'`：未加前缀的按默认语言放行，`/en/…` 摘前缀跳裸路径（`/en` → `/`，有 `landingPath` 则去落地页）。应用自己必须能处理这些裸路径（locale 段可选）；`switchLocalePath` 同传 `strategy` 才会给默认语言生成裸路径；做 SSG 时 plan 同传（`createSsgPlan(i18n, { strategy: 'as-needed' })`），否则预渲染清单里还是带前缀的 URL。
+
+一语一域名时传 `domains`：`en.example.com` 在裸路径下提供英文；访客协商出的语言落在别的域名上时，middleware 先跨域跳转，再由目标域自己的 middleware 收尾补前缀。`localhost`、预览域名等未知 host 直接走路径路由，开发期永远不跳转。SEO（`generateAlternates` / `generateSitemap` / `buildPageMetadata`）同传 `domains`：有域名的语言出绝对地址，没域名的回落 `baseUrl` 前缀：
+
+```ts
+const domains = [
+  { domain: 'en.example.com', defaultLocale: 'en' },
+  { domain: 'zh.example.com', defaultLocale: 'zh' },
+]
+createLocaleMiddleware(i18n, { domains })
+switchDomainUrl(i18n, 'en.example.com', '/home', 'zh', { domains })
+// 'https://zh.example.com/zh/home'（语言切换链接，跨域时给绝对地址）
+```
+
 ### 简体与繁体
 
 **声明的 locale code 必须和 URL 段完全一致**，否则前缀不被识别，会变成 `/en/zh-TW/...`。
@@ -218,7 +302,7 @@ export const ogLocaleMap = { zh: 'zh_CN', 'zh-Hant': 'zh_TW' }
 
 ```ts
 import {
-  createSsgPlan, createIsrPlan, isrLocale, createPprPlan,
+  createSsgPlan, createIsrPlan, createPprPlan,
   createRenderPlan, createLocaleStore,
   localeParams, localeRoutes, staticLocale,
 } from '@yuzhuc/i18n/render'
@@ -233,7 +317,7 @@ plan.resolveLocale('fr')  // null —— 没构建过的前缀
 | 模式 | 预渲染 | `dynamicParams` | 未知语言 |
 | --- | --- | --- | --- |
 | `ssg` | 是 | `false` | `null`（应 404） |
-| `isr` | 是 | `true` | 用 `isrLocale` 判断后 `notFound()` |
+| `isr` | 是 | `true` | 用 `staticLocale` 判断后 `notFound()` |
 | `ppr` | 是（外壳） | `false` | `null` |
 | `ssr` | 否 | `false` | 回落到默认语言 |
 | `csr` | 否 | `false` | 回落到默认语言 |
@@ -241,7 +325,7 @@ plan.resolveLocale('fr')  // null —— 没构建过的前缀
 **ISR 的坑**：`resolveLocale` 会回落默认语言，被缓存后就是"法语 URL 下挂着英文内容"。所以：
 
 ```ts
-const locale = isrLocale(i18n, params.locale)
+const locale = staticLocale(i18n, params.locale)
 if (locale === null) notFound()
 ```
 
@@ -253,7 +337,57 @@ store.setLocale('zh')                    // 写回 cookie 并通知订阅者
 store.subscribe(fn)                      // 配 useSyncExternalStore / shallowRef
 ```
 
+无 cookie 时想按浏览器语言启动就传 `detect: true`（仅客户端生效）：`createLocaleStore(i18n, { detect: true })`。
+
 SSR 的请求级隔离单独在 `/ssr`（`createI18nRuntime`），因为它依赖 `node:async_hooks`，不能进浏览器包。
+
+静态导出（`output: 'export'`）没有 middleware，裸根路径 `/` 不会自动跳转。
+加一个静态根页面，把它指到默认语言（meta refresh，无 JS 也能跳）：
+
+```tsx
+// app/page.tsx
+import { i18n } from './i18n'
+
+export default function Root() {
+  const target = `/${i18n.defaultLocale}`
+  return (
+    <html>
+      <head>
+        <meta httpEquiv="refresh" content={`0;url=${target}`} />
+        <link rel="canonical" href={target} />
+      </head>
+      <body><a href={target}>Continue</a></body>
+    </html>
+  )
+}
+```
+
+## 按语言懒加载
+
+首屏只打默认语言的包，其余语言动态导入：
+
+```ts
+import { createLocaleLoader, createLocaleSwitch, defineLazyI18n } from '@yuzhuc/i18n'
+
+export const i18n = defineLazyI18n({
+  locales: ['en', 'zh'] as const,
+  defaultLocale: 'en',
+  messages: { en }, // 只随包发布英文；zh 缺省即懒加载
+})
+
+export const loadLocale = createLocaleLoader(i18n, (locale) =>
+  import(`./dictionaries/${locale}.json`)
+)
+export const localeSwitch = createLocaleSwitch({ initialLocale: 'en', loadLocale })
+
+await localeSwitch.switchLocale('zh') // 加载完才翻语言；快速连点只有最后一次生效
+```
+
+- 先加载再切换：读到未加载的语言会直接抛错（`getMessages` / `createTranslator` / `hasKey` / `missingKeys` 都一样），信息里会告诉你先调 `registerMessages`；不要在渲染路径里动态 import
+- 打包器视角：`import('./dictionaries/zh.json')` 会被拆成独立 chunk；`resolveJsonModule` 之类的配置和静态用法一样
+- 严格性分三层：编译期只保证初始字典与默认语言同键（`DictionaryParity`）；`registerMessages` 在开发期报缺键、多余键和占位符漂移；CI 里 `yuc-i18n check` 卡全量一致
+- 重新注册会覆盖并失效该语言缓存的 translator，HMR 直接调它就行
+- 组件里用 `useLazyLocale(localeSwitch)`（React / Vue 同名）：`locale` 在加载完成前保持旧值，`isLoading` 驱动 spinner；并发加载同一语言只 import 一次，失败可重试
 
 ## 框架适配
 
@@ -308,6 +442,8 @@ createApp(App)
   .mount('#app')
 ```
 
+守卫重定向会保留 query 和 hash；`setLocale` 默认写回 cookie（`persist: false` 关掉），`detect: true` 时按 cookie → 浏览器语言的顺序决定初始语言。
+
 React 的纯 CSR 场景用 `createLocaleStore` + `useLocaleStore`，不依赖任何路由：
 
 ```tsx
@@ -326,7 +462,7 @@ import { i18n } from '~/i18n'
 export default defineNuxtPlugin(createNuxtI18nPlugin(i18n))
 ```
 
-服务端按 **cookie → `Accept-Language` → 默认语言** 取，三种 header 位置都认（`event.headers`、`event.node.req.headers`、`event.web.request.headers`）。包不 import `nuxt`，所以插件工厂自己接收 `nuxtApp`。
+服务端按 **cookie → `Accept-Language` → 默认语言** 取，四种 header 位置都认（`event.headers`、`event.node.req.headers`、`event.web.request.headers`、`event.req.headers`）。包不 import `nuxt`，所以插件工厂自己接收 `nuxtApp`。
 
 服务端重定向不用自己写：
 
@@ -338,7 +474,19 @@ import { i18n, landingPath } from '~/i18n'
 export default createLocaleServerMiddleware(i18n, { landingPath })
 ```
 
-自带：已带语言的路径放行、`/en/zh/home` 收敛、前缀大小写纠正、补前缀、`Vary: Accept-Language`，并跳过 `/_nuxt`、`/__nuxt`、`/api` 和带扩展名的路径（可用 `ignore` 覆盖）。默认 `307`，需要 CDN 缓存就传 `status: 308`。依赖 `event.node.res`，Nitro 在每个运行时都会提供（包括 Cloudflare 这种 web-only 运行时）。
+自带：已带语言的路径放行、`/en/zh/home` 收敛、前缀大小写纠正、补前缀、`Vary: Accept-Language`，并跳过 `/_nuxt`、`/__nuxt`、`/api` 和带扩展名的路径（可用 `ignore` 覆盖）。默认 `307`，需要 CDN 缓存就传 `status: 308`。h3 v1 下走 `event.node.res` 写入重定向；h3 v2（以及没有 Node 响应的 web-only 运行时）改为返回标准 `Response`，两种事件形状都认。
+
+同一份 plan 既做 SSG 预渲染，也给 ISR 预热：
+
+```ts
+// nuxt.config.ts
+import { createSsgPlan } from '@yuzhuc/i18n/render'
+import { i18n } from '~/i18n'
+
+export default defineNuxtConfig({
+  nitro: { prerender: { routes: createSsgPlan(i18n, { paths: ['/', '/about'] }).routes } },
+})
+```
 
 页面 head 也一次生成：
 
@@ -378,7 +526,7 @@ fmt.localeName('zh')                    // 'Chinese'
 
 ```ts
 import {
-  generateAlternates, generateSitemap, generateRobots,
+  generateAlternates, generateSitemap, generateRobots, serializeRobots,
   buildPageMetadata, generateWebsiteJsonLd, serializeJsonLd,
   getBaseUrl, getMetadataBase, getOgLocale,
 } from '@yuzhuc/i18n/seo'
@@ -388,6 +536,7 @@ generateAlternates(i18n, '/home', { baseUrl, locale: 'zh' })
 
 generateSitemap(i18n, [{ path: '/', changeFrequency: 'monthly' }], { baseUrl })
 generateRobots({ baseUrl })
+serializeRobots(generateRobots({ baseUrl })) // robots.txt 文本（Nuxt 直接 serve）
 ```
 
 需要把 hreflang 写成 `zh-Hans` 而不是声明的 `zh` 时，传 `hreflangMap`：
@@ -395,28 +544,60 @@ generateRobots({ baseUrl })
 ```ts
 generateAlternates(i18n, '/home', { baseUrl, hreflangMap: { zh: 'zh-Hans' } })
 ```
+面包屑导航给搜索结果加 trail，大站按条数拆 sitemap（一条路由乘语言数，多语言下涨得很快）：
+
+```ts
+import { generateBreadcrumbJsonLd, serializeSitemap, serializeSitemapIndex, splitSitemapRoutes } from '@yuzhuc/i18n/seo'
+
+jsonLd: [generateBreadcrumbJsonLd([{ name: 'Docs', item: '/en/docs' }, { name: 'Routing' }], { baseUrl })]
+
+const chunks = splitSitemapRoutes(i18n, routes) // 每个文件默认 45000 条以内
+chunks.map((chunk) => serializeSitemap(generateSitemap(i18n, chunk, { baseUrl })))
+serializeSitemapIndex(chunks.map((_, id) => ({ url: `${baseUrl}/sitemap/${id}.xml` })))
+```
+
+条目图片走 `images`（`SitemapRoute.images`），相对路径按 baseUrl 补齐。
+
+用路由把 index 和分片 serve 出来（Nuxt 对应 `server/routes/sitemap.xml.ts` 和 `server/routes/sitemap/[id].ts`）：
+
+```ts
+// app/sitemap.xml/route.ts：输出 index
+export async function GET(): Promise<Response> {
+  const chunks = splitSitemapRoutes(i18n, routes)
+  const xml = serializeSitemapIndex(chunks.map((_, id) => ({ url: `${baseUrl}/sitemap/${id}.xml` })))
+  return new Response(xml, { headers: { 'Content-Type': 'application/xml' } })
+}
+
+// app/sitemap/[id]/route.ts：输出每个分片
+export async function GET(_request: Request, { params }: { params: { id: string } }): Promise<Response> {
+  const chunks = splitSitemapRoutes(i18n, routes)
+  const xml = serializeSitemap(generateSitemap(i18n, chunks[Number(params.id)] ?? [], { baseUrl }))
+  return new Response(xml, { headers: { 'Content-Type': 'application/xml' } })
+}
+```
 
 `getBaseUrl()` 不传参时读 `NEXT_PUBLIC_SITE_DOMAIN`，但 **Next.js 只在应用源码里内联 `NEXT_PUBLIC_*`**，静态渲染时请在 app 侧读一次再传进来。
+
+as-needed 站点 SEO 也要同传 `strategy`（`generateAlternates` / `generateSitemap` / `buildPageMetadata` 都有），否则默认语言的 canonical 还是带前缀的 URL。
 
 ## 构建与发布
 
 ```
-npm run build            # 双产物 + 压缩（esbuild），dist 即发布形态
-npm run build:readable   # 带注释的 tsc 产物，调试用
-npm test                 # 215 个测试：行为 + 类型 + ESM/CJS 一致性
+npm run build            # tsc 双产物 + postbuild（标记/指令/可执行位）
+npm test                 # 378 个测试：行为 + 类型 + ESM/CJS 一致性
 npm run typecheck        # 类型测试（types/）
-npm run bench            # 渲染热路径基准
+npm run bench            # 渲染热路径基准（基线见 scripts/bench.baseline.txt）
 ```
 
-- ESM + CJS 双产物，`exports` 按 `import` / `require` 各指一套；`dist/cjs/react.js` 的 `'use client'` 由 `scripts/stamp.mjs` 钉回第一行
-- 压缩只去掉注释、空白和局部变量名——**不是加密**：发出去的 JS 必须能被同行的运行时读懂。`.d.ts` 的注释也会剥掉，类型签名保留
-- `.github/workflows/build.yml`：手动触发，跑完测试后 `npm pack` 并把 `.tgz` 挂到 Release
-- `.github/workflows/deploy-branch.yml`：push `main` 时把压缩产物发布到 `build` 分支，可直接 `npm i github:yuzhuc/npmjs-i18n#build`
+- ESM + CJS 双产物，`exports` 按 `import` / `require` 各指一套；`dist/cjs/react.js` 的 `'use client'` 由 `scripts/postbuild.mjs` 钉回第一行
+- 压缩只做去注释，由三份 tsconfig 的 `removeComments` 控制；排版保持可读，不跑 minify
+- `.github/workflows/build.yml`：手动或 PR 触发，跑完测试后 `npm pack` 并把 `.tgz` 挂到 Release（PR 触发时跳过发版）
+- `.github/workflows/deploy-branch.yml`：push `main` 时把构建产物发布到 `build` 分支，可直接 `npm i github:yuzhuc/npmjs-i18n#build`
 
 ## 已知边界
 
-- **没有按 namespace 拆包 / 懒加载**：字典整份进 bundle，规模大了需要单独立项
-- **没有 CLI**：提取 key、查未用 key 要跑起应用用 `checkMessages()`
+- **没有按 namespace 拆包**：`defineLazyI18n` 只拆到语言一级，单语言字典过大仍需单独立项
+- **CLI 只做脚手架、校验和回填，不做更多**：`init` 生成配置和空字典，`check` 在 CI 里查缺键和占位符漂移，`sync` 回填缺键，`pseudo` 生成截图用的伪语言；提取 key、查未用 key 要跑起应用用 `checkMessages()`
 - `/render` 只算参数和 URL，不执行渲染
 - Vue 的 `<Trans>` 用 `components` prop 而不是 slots（为了和 React 版本同形）
 - 包内缓存假设字典不可变——`defineI18n` 通过深冻结把这个假设变成硬约束
@@ -430,8 +611,8 @@ npm run bench            # 渲染热路径基准
 | `Record<Locale, Dictionary>` 类型校验 | `defineI18n` 内置 key 集合校验 |
 | dev 缺键 `console.warn` | `i18n.checkMessages()` |
 | `handlePlural` | `selectPluralForm(text, count, locale)` 或 `t(key, { count })` |
-| `deepCompareKeys` / `getNestedValue` / `interpolate` | 同名别名 |
-| `getTextDirection` / `isRTL` / `rtlLocales` | 同名 |
+| `deepCompareKeys` / `getNestedValue` / `interpolate` | `missingKeysIn` / `resolveNode` / `formatMessage` |
+| `getTextDirection` / `isRTL` / `rtlLocales` | `getLocaleDirection` / `isRTL` / `rtlLocales` |
 | `getTranslation(params)` | `getI18n(params, i18n, { param })` |
 | `generateLocaleStaticParams` | `i18nStaticParams(i18n, { param })` |
 | `generateAlternates` / `getOgLocale` | 同名，在 `/seo` |

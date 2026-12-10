@@ -1,1 +1,36 @@
-import{resolveMessage as l,resolveNode as s}from"./dictionary.js";import{renderMessage as M}from"./message.js";function v(o,n,d,g){const i=n===void 0?o:s(o,n);if(n!==void 0&&(i===void 0||typeof i=="string"))throw new Error(`[i18n] namespace "${n}" is not an object in this dictionary.`);const r=n===void 0?d:d&&s(d,n),p=g??"en",u=d===o||r===void 0||typeof r=="string"?void 0:r,f=new Map;return(e,c,w)=>{let t=f.get(e);return t===void 0&&(t=(i===void 0?void 0:l(i,e))??(u===void 0?void 0:l(u,e))??null,f.set(e,t)),t===null?e:M(t,c,w,p)}}export{v as buildTranslator};
+import { resolveMessage, resolveNode } from './dictionary.js';
+import { renderMessage } from './message.js';
+export function buildTranslator(messages, namespace, fallback, locale, onMissing) {
+    const root = namespace === undefined ? messages : resolveNode(messages, namespace);
+    if (namespace !== undefined && (root === undefined || typeof root === 'string')) {
+        throw new Error(`[i18n] namespace "${namespace}" is not an object in this dictionary.`);
+    }
+    const fallbackRoot = namespace === undefined ? fallback : fallback && resolveNode(fallback, namespace);
+    const language = locale ?? 'en';
+    const usableFallback = fallback === messages || fallbackRoot === undefined || typeof fallbackRoot === 'string'
+        ? undefined
+        : fallbackRoot;
+    const TEMPLATE_CACHE_LIMIT = 2000;
+    const templates = new Map();
+    return (key, values, options) => {
+        let template = templates.get(key);
+        if (template === undefined) {
+            template =
+                (root === undefined ? undefined : resolveMessage(root, key)) ??
+                    (usableFallback === undefined ? undefined : resolveMessage(usableFallback, key)) ??
+                    null;
+            if (templates.size >= TEMPLATE_CACHE_LIMIT)
+                templates.clear();
+            templates.set(key, template);
+            if (template === null) {
+                onMissing?.({ locale: language, key: namespace === undefined ? key : `${namespace}.${key}` });
+            }
+        }
+        if (template === null) {
+            if (options?.defaultValue === undefined)
+                return key;
+            return renderMessage(options.defaultValue, values, options, language);
+        }
+        return renderMessage(template, values, options, language);
+    };
+}

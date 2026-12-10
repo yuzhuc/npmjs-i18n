@@ -1,1 +1,39 @@
-"use strict";Object.defineProperty(exports,"__esModule",{value:!0}),exports.buildTranslator=v;const i=require("./dictionary.js"),_=require("./message.js");function v(o,e,r,f){const d=e===void 0?o:(0,i.resolveNode)(o,e);if(e!==void 0&&(d===void 0||typeof d=="string"))throw new Error(`[i18n] namespace "${e}" is not an object in this dictionary.`);const u=e===void 0?r:r&&(0,i.resolveNode)(r,e),c=f??"en",s=r===o||u===void 0||typeof u=="string"?void 0:u,l=new Map;return(n,g,a)=>{let t=l.get(n);return t===void 0&&(t=(d===void 0?void 0:(0,i.resolveMessage)(d,n))??(s===void 0?void 0:(0,i.resolveMessage)(s,n))??null,l.set(n,t)),t===null?n:(0,_.renderMessage)(t,g,a,c)}}
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.buildTranslator = buildTranslator;
+const dictionary_js_1 = require("./dictionary.js");
+const message_js_1 = require("./message.js");
+function buildTranslator(messages, namespace, fallback, locale, onMissing) {
+    const root = namespace === undefined ? messages : (0, dictionary_js_1.resolveNode)(messages, namespace);
+    if (namespace !== undefined && (root === undefined || typeof root === 'string')) {
+        throw new Error(`[i18n] namespace "${namespace}" is not an object in this dictionary.`);
+    }
+    const fallbackRoot = namespace === undefined ? fallback : fallback && (0, dictionary_js_1.resolveNode)(fallback, namespace);
+    const language = locale ?? 'en';
+    const usableFallback = fallback === messages || fallbackRoot === undefined || typeof fallbackRoot === 'string'
+        ? undefined
+        : fallbackRoot;
+    const TEMPLATE_CACHE_LIMIT = 2000;
+    const templates = new Map();
+    return (key, values, options) => {
+        let template = templates.get(key);
+        if (template === undefined) {
+            template =
+                (root === undefined ? undefined : (0, dictionary_js_1.resolveMessage)(root, key)) ??
+                    (usableFallback === undefined ? undefined : (0, dictionary_js_1.resolveMessage)(usableFallback, key)) ??
+                    null;
+            if (templates.size >= TEMPLATE_CACHE_LIMIT)
+                templates.clear();
+            templates.set(key, template);
+            if (template === null) {
+                onMissing?.({ locale: language, key: namespace === undefined ? key : `${namespace}.${key}` });
+            }
+        }
+        if (template === null) {
+            if (options?.defaultValue === undefined)
+                return key;
+            return (0, message_js_1.renderMessage)(options.defaultValue, values, options, language);
+        }
+        return (0, message_js_1.renderMessage)(template, values, options, language);
+    };
+}

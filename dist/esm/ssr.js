@@ -1,1 +1,29 @@
-import{AsyncLocalStorage as i}from"node:async_hooks";function m(n){if(typeof i!="function")throw new Error("[i18n] createI18nRuntime needs AsyncLocalStorage; it cannot run on edge runtime.");const a=new i;function f(e,r){const t=n.resolveLocale(e);return a.run({locale:t,messages:n.getMessages(t)},r)}function c(){const e=a.getStore();if(!e)throw new Error("[i18n] no request scope. Wrap the request in runtime.run(locale, fn) or pass locale explicitly.");return e}function s(){return c().locale}const l=new Map;function u(e){const r=s(),t=`${r}|${e??""}`;let o=l.get(t);return o===void 0&&(o=n.createTranslator(r,e),l.set(t,o)),o}function g(e,r,t){return u()(e,r,t)}return{i18n:n,run:f,getScope:c,getLocale:s,getTranslations:u,t:g}}import{assertLocaleParam as d,resolveLocaleParam as y}from"./internal/params.js";export{d as assertLocaleParam,m as createI18nRuntime,y as resolveLocaleParam};
+import { AsyncLocalStorage } from 'node:async_hooks';
+export function createI18nRuntime(i18n) {
+    if (typeof AsyncLocalStorage !== 'function') {
+        throw new Error('[i18n] createI18nRuntime needs AsyncLocalStorage; it cannot run on edge runtime.');
+    }
+    const storage = new AsyncLocalStorage();
+    function run(locale, fn) {
+        const resolved = i18n.resolveLocale(locale);
+        return storage.run({ locale: resolved, messages: i18n.getMessages(resolved) }, fn);
+    }
+    function getScope() {
+        const scope = storage.getStore();
+        if (!scope) {
+            throw new Error('[i18n] no request scope. Wrap the request in runtime.run(locale, fn) or pass locale explicitly.');
+        }
+        return scope;
+    }
+    function getLocale() {
+        return getScope().locale;
+    }
+    function getTranslations(namespace) {
+        return i18n.createTranslator(getLocale(), namespace);
+    }
+    function t(key, values, options) {
+        return getTranslations()(key, values, options);
+    }
+    return { i18n, run, getScope, getLocale, getTranslations, t };
+}
+export { assertLocaleParam, resolveLocaleParam } from './internal/params.js';

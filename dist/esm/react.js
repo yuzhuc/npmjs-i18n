@@ -1,2 +1,86 @@
 'use client';
-import{createContext as x,createElement as d,useContext as f,useMemo as s,useSyncExternalStore as g}from"react";import{buildTranslator as L,getLocaleDirection as T}from"./core.js";import{createFormatter as v}from"./format.js";import{Trans as i}from"./trans.js";const u=x(null);function w(e){const t=e.messages??e.dictionary??{},n=s(()=>{const r=new Map;return{locale:e.locale,dir:e.dir??T(e.locale),messages:t,translator:a=>{const l=a??"";let c=r.get(l);return c===void 0&&(c=L(t,a,e.defaultMessages,e.locale),r.set(l,c)),c}}},[e.locale,t,e.defaultMessages,e.dir]);return d(u.Provider,{value:n},e.children)}function o(){const e=f(u);if(!e)throw new Error("[i18n] useTranslations called outside <I18nProvider>.");return e}function y(){return o().locale}function m(e,t){return o().translator(t)}function P(e,t){return{t:m(e,t)}}function S(e={}){const t=y(),n=e.timeZone;return s(()=>v(t,{timeZone:n}),[t,n])}function D(){const e=o();return{locale:e.locale,dir:e.dir,dictionary:e.messages}}function Z(){return o().messages}function k(e){const t=o();return i({...e,t:t.translator(e.namespace)})}function V(e,t){const n=m(e,t);return(r,a)=>i({...a,t:n,id:r})}function j(e){return{locale:g(e.subscribe,e.getLocale,e.getLocale),t:e.t,setLocale:e.setLocale}}export{w as I18nProvider,k as TransFromContext,Z as useDictionary,S as useFormatter,D as useI18n,y as useLocale,j as useLocaleStore,V as useTrans,m as useTranslations,P as useTranslator};
+import { cloneElement, createContext, createElement, Fragment, isValidElement, useContext, useMemo, useSyncExternalStore, } from 'react';
+import { buildTranslator, getLocaleDirection, } from './core.js';
+import { createFormatter } from './format.js';
+import { Trans } from './react-trans.js';
+const I18nContext = createContext(null);
+const EMPTY_MESSAGES = {};
+export function I18nProvider(props) {
+    const messages = props.messages ?? EMPTY_MESSAGES;
+    const value = useMemo(() => {
+        const cache = new Map();
+        return {
+            locale: props.locale,
+            dir: props.dir ?? getLocaleDirection(props.locale),
+            messages,
+            translator: (namespace) => {
+                const key = namespace ?? '';
+                let translator = cache.get(key);
+                if (translator === undefined) {
+                    translator = buildTranslator(messages, namespace, props.defaultMessages, props.locale, props.onMissing);
+                    cache.set(key, translator);
+                }
+                return translator;
+            },
+        };
+    }, [props.locale, messages, props.defaultMessages, props.dir, props.onMissing]);
+    return createElement(I18nContext.Provider, { value }, props.children);
+}
+function useI18nContext() {
+    const context = useContext(I18nContext);
+    if (!context)
+        throw new Error('[i18n] useTranslations called outside <I18nProvider>.');
+    return context;
+}
+export function useLocale() {
+    return useI18nContext().locale;
+}
+export function useTranslations(i18n, namespace) {
+    const context = useI18nContext();
+    void i18n;
+    return context.translator(namespace);
+}
+export function useTranslator(i18n, namespace) {
+    const t = useTranslations(i18n, namespace);
+    return useMemo(() => ({ t }), [t]);
+}
+export function useFormatter(options = {}) {
+    const locale = useLocale();
+    const timeZone = options.timeZone;
+    return useMemo(() => createFormatter(locale, { timeZone }), [locale, timeZone]);
+}
+export function useI18n() {
+    const context = useI18nContext();
+    return { locale: context.locale, dir: context.dir, dictionary: context.messages };
+}
+export function useDictionary() {
+    return useI18nContext().messages;
+}
+export function TransFromContext(props) {
+    const context = useI18nContext();
+    return Trans({ ...props, t: context.translator(props.namespace) });
+}
+export function useTrans(i18n, namespace) {
+    const translator = useTranslations(i18n, namespace);
+    return useMemo(() => (id, options) => Trans({
+        ...options,
+        t: translator,
+        id,
+    }), [translator]);
+}
+export function useLocaleStore(store) {
+    const locale = useSyncExternalStore(store.subscribe, store.getLocale, store.getLocale);
+    return useMemo(() => ({
+        locale: locale,
+        t: store.t,
+        setLocale: store.setLocale,
+    }), [locale, store]);
+}
+export function useLazyLocale(localeSwitch) {
+    const state = useSyncExternalStore(localeSwitch.subscribe, localeSwitch.getState, localeSwitch.getState);
+    return useMemo(() => ({
+        locale: state.locale,
+        isLoading: state.isLoading,
+        switchLocale: localeSwitch.switchLocale,
+    }), [state, localeSwitch]);
+}
