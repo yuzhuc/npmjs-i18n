@@ -79,3 +79,27 @@ test('an empty baseUrl keeps URLs relative', () => {
   const relative = localeHead(i18n, { locale: 'en', path: '/home' })
   assert.equal(relative.link[0].href, '/en/home')
 })
+test('localeHead puts the canonical on the locale host', () => {
+  const domainHead = localeHead(i18n, {
+    locale: 'zh',
+    path: '/home',
+    baseUrl: 'https://example.com',
+    domains: [
+      { domain: 'en.example.com', defaultLocale: 'en' },
+      { domain: 'zh.example.com', defaultLocale: 'zh' },
+    ],
+  })
+  assert.deepEqual(domainHead.link[0], { rel: 'canonical', href: 'https://zh.example.com/home' })
+})
+test('website without a siteName emits no WebSite node', () => {
+  const nameless = localeHead(i18n, { locale: 'en', path: '/home', website: {} })
+  assert.equal(nameless.script.length, 0)
+})
+
+test('twitter card falls back to summary without an image', () => {
+  const plain = localeHead(i18n, { locale: 'en', path: '/home', baseUrl: 'https://example.com' })
+  const card = plain.meta.find((entry) => entry.name === 'twitter:card')
+  assert.equal(card.content, 'summary')
+  const withImage = head.meta.find((entry) => entry.name === 'twitter:card')
+  assert.equal(withImage.content, 'summary_large_image')
+})

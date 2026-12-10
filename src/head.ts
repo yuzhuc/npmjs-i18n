@@ -17,6 +17,7 @@ import {
   buildPageMetadata,
   generateWebsiteJsonLd,
   serializeJsonLd,
+  type DomainSeoOptions,
   type HreflangMap,
   type OgLocaleMap,
   type TrailingSlash,
@@ -49,7 +50,7 @@ export type LocaleHeadInput<L extends string> = {
   website?: { alternateName?: string }
   /** Extra structured data, serialized next to the WebSite entry. */
   jsonLd?: unknown[]
-}
+} & DomainSeoOptions<L>
 
 export type LocaleHeadOutput = {
   htmlAttrs: { lang: string; dir: 'ltr' | 'rtl' }
@@ -79,6 +80,9 @@ export function localeHead<L extends string, M extends MessagesByLocale<L>, D ex
     ogLocaleMap: input.ogLocaleMap,
     hreflangMap: input.hreflangMap,
     trailingSlash: input.trailingSlash,
+    domains: input.domains,
+    protocol: input.protocol,
+    strategy: input.strategy,
   })
   const og = page.openGraph as {
     url: string
@@ -118,7 +122,11 @@ export function localeHead<L extends string, M extends MessagesByLocale<L>, D ex
         : [{ property: 'og:image:height', content: String(image.height) }]),
       ...(image.alt === undefined ? [] : [{ property: 'og:image:alt', content: image.alt }]),
     ]),
-    { name: 'twitter:card', content: 'summary_large_image' },
+    // A large-image card without an image fails validation.
+    {
+      name: 'twitter:card',
+      content: images.length > 0 ? 'summary_large_image' : 'summary',
+    },
     ...(input.title === undefined ? [] : [{ name: 'twitter:title', content: input.title }]),
     ...(input.description === undefined
       ? []
@@ -127,7 +135,8 @@ export function localeHead<L extends string, M extends MessagesByLocale<L>, D ex
   ]
 
   const script: HeadScript[] = []
-  if (input.website !== undefined) {
+  // A WebSite node without a name is junk JSON-LD; skip it instead.
+  if (input.website !== undefined && input.siteName !== undefined) {
     script.push({
       type: 'application/ld+json',
       innerHTML: serializeJsonLd(

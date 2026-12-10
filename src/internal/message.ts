@@ -16,6 +16,7 @@
  */
 import type { TranslateOptions, Values } from './types.js'
 import { pluralCategory, selectPluralForm } from './plural.js'
+import { formatRelativeDate } from '../format.js'
 
 type Resolver = (name: string) => string | number | Date | undefined
 
@@ -125,7 +126,7 @@ function restoreLiterals(text: string, literals: string[]): string {
 }
 
 /** Index of the `}` matching the `{` at `start`, honoring nesting. */
-function matchBrace(text: string, start: number): number {
+export function matchBrace(text: string, start: number): number {
   let depth = 0
   for (let i = start; i < text.length; i++) {
     const char = text[i]
@@ -139,7 +140,7 @@ function matchBrace(text: string, start: number): number {
 }
 
 /** Splits `one {…} other {…}` style branches out of a plural/select body. */
-function readBranches(body: string): Array<{ name: string; text: string }> | null {
+export function readBranches(body: string): Array<{ name: string; text: string }> | null {
   const branches: Array<{ name: string; text: string }> = []
   let cursor = 0
 
@@ -147,7 +148,7 @@ function readBranches(body: string): Array<{ name: string; text: string }> | nul
     while (cursor < body.length && /\s/.test(body[cursor])) cursor++
     if (cursor >= body.length) break
 
-    const nameMatch = /^([A-Za-z0-9_*=]+)\s*/.exec(body.slice(cursor))
+    const nameMatch = /^([A-Za-z0-9_*=.-]+)\s*/.exec(body.slice(cursor))
     if (nameMatch === null) return null
     cursor += nameMatch[0].length
 
@@ -204,11 +205,16 @@ function numberOptions(style: string): Intl.NumberFormatOptions {
 const numberFormats = new Map<string, Intl.NumberFormat>()
 const dateFormats = new Map<string, Intl.DateTimeFormat>()
 
+// Locales here can come from `options.locale`, which is caller-fed: bound the
+// maps like every other caller-fed cache instead of trusting the key set.
+const FORMAT_CACHE_LIMIT = 200
+
 function numberFormat(locale: string, style: string): Intl.NumberFormat {
   const key = `${locale}|${style}`
   let format = numberFormats.get(key)
   if (format === undefined) {
     format = new Intl.NumberFormat(locale, numberOptions(style))
+    if (numberFormats.size >= FORMAT_CACHE_LIMIT) numberFormats.clear()
     numberFormats.set(key, format)
   }
   return format
@@ -224,6 +230,7 @@ function dateFormat(
   let format = dateFormats.get(key)
   if (format === undefined) {
     format = new Intl.DateTimeFormat(locale, dateOptions(kind, style, timeZone))
+    if (dateFormats.size >= FORMAT_CACHE_LIMIT) dateFormats.clear()
     dateFormats.set(key, format)
   }
   return format
@@ -376,7 +383,14 @@ function renderNodes(
           out += numberFormat(locale, node.style).format(Number(value))
         } else {
           const date = value instanceof Date ? value : new Date(value as string | number)
-          out += dateFormat(locale, node.type, node.style, timeZone).format(date)
+          // A bad value degrades like every other one: raw text, never a throw.
+          if (Number.isNaN(date.getTime())) {
+            out += node.raw
+          } else if (node.type === 'date' && node.style === 'relative') {
+            out += formatRelativeDate(date, locale)
+          } else {
+            out += dateFormat(locale, node.type, node.style, timeZone).format(date)
+          }
         }
         break
       }
@@ -417,6 +431,10 @@ function renderNodes(
 
 type Parsed = { text: string; literals: string[]; nodes: Node[] }
 
+// `renderIcu` is public, so these key sets are whatever callers feed in - not just
+// the frozen dictionaries. Cleared rather than evicted, like the plural cache.
+const TEMPLATE_CACHE_LIMIT = 2000
+
 const parsedCache = new Map<string, Parsed>()
 
 /** Message strings are a fixed set, so each template is parsed exactly once. */
@@ -425,6 +443,7 @@ function parsed(template: string): Parsed {
   if (entry === undefined) {
     const { text, literals } = protectQuotes(template)
     entry = { text, literals, nodes: parseNodes(text) }
+    if (parsedCache.size >= TEMPLATE_CACHE_LIMIT) parsedCache.clear()
     parsedCache.set(template, entry)
   }
   return entry
@@ -440,8 +459,7 @@ export function stripQuoted(template: string): string {
 }
 
 /**
- * Renders an ICU template. `radix` is used by ICU to distinguish `select` from
- * `plural` keys like `offset:`; unsupported constructs fall through as text.
+ * Renders an ICU template. Unsupported constructs fall through as text.
  */
 export function renderIcu(
   template: string,
@@ -464,6 +482,7 @@ export function looksLikeIcu(template: string): boolean {
   let result = icuCache.get(template)
   if (result === undefined) {
     result = ICU_SHAPE.test(template)
+    if (icuCache.size >= TEMPLATE_CACHE_LIMIT) icuCache.clear()
     icuCache.set(template, result)
   }
   return result
@@ -504,12 +523,13 @@ export function renderMessage(
 
   // No merged object: a `count` from `options` is only read as a fallback, so
   // the resolver checks `values` first and allocates nothing.
+  // Object.hasOwn, not the shared helper: dictionary.js already imports this module.
   const fallbackCount = options?.count
   const resolve: Resolver =
     fallbackCount === undefined
-      ? (name) => (values !== undefined && name in values ? values[name] : undefined)
+      ? (name) => (values !== undefined && Object.hasOwn(values, name) ? values[name] : undefined)
       : (name) =>
-          values !== undefined && name in values
+          values !== undefined && Object.hasOwn(values, name)
             ? values[name]
             : name === 'count'
               ? fallbackCount

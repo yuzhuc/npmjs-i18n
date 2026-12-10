@@ -65,3 +65,26 @@ test('setLocale writes the choice back to the cookie', () => {
     else globalThis.document = previous
   }
 })
+
+test('detect starts from the browser languages when nothing else applies', () => {
+  const previous = globalThis.navigator
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { languages: ['zh-CN'], language: 'zh-CN' },
+    configurable: true,
+  })
+  try {
+    assert.equal(createLocaleStore(i18n, { persist: false, detect: true }).getLocale(), 'zh')
+    assert.equal(
+      createLocaleStore(i18n, { persist: false, detect: true, locale: 'en' }).getLocale(),
+      'en',
+      'an explicit locale wins over detection'
+    )
+    assert.equal(
+      createLocaleStore(i18n, { persist: false }).getLocale(),
+      'en',
+      'detection is opt-in'
+    )
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: previous, configurable: true })
+  }
+})

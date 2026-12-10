@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { defineI18n } from '../dist/esm/core.js'
 import { I18nProvider, useLocale, useTranslations } from '../dist/esm/react.js'
-import { Trans } from '../dist/esm/trans.js'
+import { Trans } from '../dist/esm/react-trans.js'
 import messages from './fixtures/messages.mjs'
 
 const i18n = defineI18n({ locales: ['en', 'zh'], defaultLocale: 'en', messages })
@@ -116,7 +116,7 @@ test('Trans keeps unknown tags literal', () => {
 })
 
 test('createTrans pre-binds components', async () => {
-  const { createTrans } = await import('../dist/esm/trans.js')
+  const { createTrans } = await import('../dist/esm/react-trans.js')
   const trans = createTrans({ b: createElement('strong') })
   assert.equal(render(trans('Read <b>this</b>.')), 'Read <strong>this</strong>.')
   const t = i18n.createTranslator('zh')
@@ -247,4 +247,51 @@ test('useLocaleStore follows the store and keeps the translator', async () => {
   assert.equal(render(createElement(View)), '<p>zh|你好|function</p>')
   store.setLocale('en')
   assert.equal(render(createElement(View)), '<p>en|Hello|function</p>')
+})
+
+test('Trans treats prototype names as unknown tags', () => {
+  const html = render(createElement(Trans, {
+    text: 'x <constructor>y</constructor> z',
+    components: { b: createElement('b') },
+  }))
+  assert.equal(html, 'x &lt;constructor&gt;y&lt;/constructor&gt; z')
+})
+
+test('I18nProvider forwards onMissing', () => {
+  const seen = []
+  function Probe() {
+    const t = useTranslations(i18n)
+    return createElement('p', null, t('nope'))
+  }
+  const html = render(
+    createElement(I18nProvider, {
+      locale: 'en',
+      messages: i18n.getMessages('en'),
+      onMissing: (info) => seen.push(info),
+    }, createElement(Probe))
+  )
+  assert.equal(html, '<p>nope</p>')
+  assert.deepEqual(seen, [{ locale: 'en', key: 'nope' }])
+})
+
+test('useLazyLocale reads the switch state', async () => {
+  const { createLocaleSwitch } = await import('../dist/esm/core.js')
+  const { useLazyLocale } = await import('../dist/esm/react.js')
+  function Probe({ localeSwitch }) {
+    const { locale, isLoading } = useLazyLocale(localeSwitch)
+    return createElement('p', null, `${locale}:${isLoading}`)
+  }
+  const localeSwitch = createLocaleSwitch({ initialLocale: 'en', loadLocale: async (l) => l })
+  assert.equal(render(createElement(Probe, { localeSwitch })), '<p>en:false</p>')
+})
+
+test('Trans accepts tag names like the Vue version', () => {
+  assert.equal(
+    render(createElement(Trans, { text: 'Welcome <b>home</b>', components: { b: 'strong' } })),
+    'Welcome <strong>home</strong>'
+  )
+  assert.equal(
+    render(createElement(Trans, { text: 'A<br/>B', components: { br: 'br' } })),
+    'A<br/>B'
+  )
 })

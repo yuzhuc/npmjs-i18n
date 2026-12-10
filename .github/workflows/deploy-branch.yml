@@ -28,19 +28,14 @@ jobs:
         run: npm ci
 
       - name: Typecheck and test
-        run: npm test
-
-      # The repo builds readable on purpose; the branch only carries the
-      # minified output.
-      - name: Minify the distributable
-        run: npm run build:protected
+        run: npm run typecheck && npm test
 
       # A git-installable package: `npm i github:yuzhuc/npmjs-i18n#build` needs
       # package.json plus the built output, nothing else.
       - name: Assemble the distributable
         run: |
           mkdir -p publish
-          cp package.json README.md publish/
+          cp package.json README.md LICENSE CHANGELOG.md publish/
           cp -r dist publish/
 
       - name: Deploy to the build branch

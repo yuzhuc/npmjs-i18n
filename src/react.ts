@@ -11,17 +11,24 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import { buildTranslator, getLocaleDirection, type I18n, type MessagesByLocale } from './core.js'
+import {
+  buildTranslator,
+  getLocaleDirection,
+  type I18n,
+  type LocaleSwitch,
+  type MessagesByLocale,
+} from './core.js'
 import { createFormatter } from './format.js'
 import type {
   KeysOf,
   MessageTree,
+  MissingKeyInfo,
   NamespaceOf,
   TFunction,
   TranslatorFor,
   Widen,
 } from './internal/types.js'
-import { Trans, type TransProps } from './trans.js'
+import { Trans, type TransProps } from './react-trans.js'
 
 export type MessageTranslator = ReturnType<typeof buildTranslator>
 
@@ -33,6 +40,10 @@ export type I18nContextValue = {
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null)
+
+// Shared so omitting `messages` does not hand every render a fresh object,
+// which would bust the memo below and re-render every consumer.
+const EMPTY_MESSAGES: MessageTree = {}
 
 /**
  * Both halves of an app must build the provider from the *same* source, or the
@@ -47,8 +58,6 @@ export function I18nProvider(props: {
   locale: string
   /** The current locale's dictionary. */
   messages?: MessageTree
-  /** Alias of `messages`, for call sites that call the dictionary `dictionary`. */
-  dictionary?: MessageTree
   /**
    * The default locale's dictionary, used as a per-key fallback.
    *
@@ -57,10 +66,15 @@ export function I18nProvider(props: {
    * during hydration — pass it whenever the dictionary can be incomplete.
    */
   defaultMessages?: MessageTree
+  /**
+   * Reports keys missing from both dictionaries, with the provider locale.
+   * Called once per key per namespace: the translators underneath are cached.
+   */
+  onMissing?: (info: MissingKeyInfo) => void
   dir?: 'ltr' | 'rtl'
   children?: ReactNode
 }) {
-  const messages = props.messages ?? props.dictionary ?? {}
+  const messages = props.messages ?? EMPTY_MESSAGES
 
   // Memoized so a page re-render does not hand every consumer a new context
   // value. `translator` caches per namespace for the same reason.
@@ -74,13 +88,13 @@ export function I18nProvider(props: {
         const key = namespace ?? ''
         let translator = cache.get(key)
         if (translator === undefined) {
-          translator = buildTranslator(messages, namespace, props.defaultMessages, props.locale)
+          translator = buildTranslator(messages, namespace, props.defaultMessages, props.locale, props.onMissing)
           cache.set(key, translator)
         }
         return translator
       },
     }
-  }, [props.locale, messages, props.defaultMessages, props.dir])
+  }, [props.locale, messages, props.defaultMessages, props.dir, props.onMissing])
 
   return createElement(I18nContext.Provider, { value }, props.children)
 }
@@ -116,11 +130,14 @@ export function useTranslator<
   L extends string,
   M extends { readonly [K in L]: MessageTree },
   D extends L,
+  NS extends NamespaceOf<M[D]> | undefined = undefined,
 >(
   i18n: I18n<L, M, D>,
-  namespace?: NamespaceOf<M[D]>
-): { t: TranslatorFor<M[D], undefined> } {
-  return { t: useTranslations(i18n, namespace) as TranslatorFor<M[D], undefined> }
+  namespace?: NS
+): { t: TranslatorFor<M[D], NS> } {
+  const t = useTranslations(i18n, namespace)
+  // A fresh object every render would re-render every child that takes it.
+  return useMemo(() => ({ t }), [t])
 }
 
 /**
@@ -167,7 +184,7 @@ export function useDictionary(): MessageTree {
 /**
  * Client-side rich text: looks the message up through the provider, so the
  * caller passes a plain key rather than a function. A Server Component cannot
- * hand `t` down to a Client Component, so it renders `Trans` from `./trans`
+ * hand `t` down to a Client Component, so it renders `Trans` from `./react-trans`
  * directly instead.
  */
 export function TransFromContext<K extends string = string>(
@@ -190,20 +207,25 @@ export function useTrans<
   L extends string,
   M extends { readonly [K in L]: MessageTree },
   D extends L,
+  NS extends NamespaceOf<M[D]> | undefined = undefined,
 >(
   i18n: I18n<L, M, D>,
-  namespace?: NamespaceOf<M[D]>
+  namespace?: NS
 ): (
-  id: Parameters<TranslatorFor<M[D], undefined>>[0],
+  id: Parameters<TranslatorFor<M[D], NS>>[0],
   options?: Omit<TransProps, 't' | 'id'>
 ) => ReactNode {
-  const translator = useTranslations(i18n, namespace) as TranslatorFor<M[D], undefined>
-  return (id, options) =>
-    Trans<string>({
-      ...(options as Omit<TransProps<string>, 't' | 'id'>),
-      t: translator as TFunction<string>,
-      id,
-    })
+  const translator = useTranslations(i18n, namespace)
+  // Same: the render callback keeps its identity across renders.
+  return useMemo(
+    () => (id, options) =>
+      Trans<string>({
+        ...(options as Omit<TransProps<string>, 't' | 'id'>),
+        t: translator as TFunction<string>,
+        id,
+      }),
+    [translator]
+  )
 }
 
 export type { MessageTree, KeysOf, NamespaceOf, TranslatorFor, TransProps }
@@ -234,6 +256,45 @@ export function useLocaleStore<S extends LocaleStoreLike>(store: S): {
   setLocale: (locale: string) => void
 } {
   const locale = useSyncExternalStore(store.subscribe, store.getLocale, store.getLocale)
-  // The store's own return type is narrower than `string`; the snapshot is it.
-  return { locale: locale as ReturnType<S['getLocale']>, t: store.t, setLocale: store.setLocale }
+  // A fresh object every render would re-render every child that takes it.
+  return useMemo(
+    () => ({
+      // The store's own return type is narrower than `string`; the snapshot is it.
+      locale: locale as ReturnType<S['getLocale']>,
+      t: store.t,
+      setLocale: store.setLocale,
+    }),
+    [locale, store]
+  )
+}
+
+/**
+ * Async locale switching for lazily-loaded dictionaries:
+ *
+ * ```tsx
+ * const loadLocale = createLocaleLoader(i18n, (locale) => import(`./dictionaries/${locale}.json`))
+ * const localeSwitch = useMemo(() => createLocaleSwitch({ initialLocale: 'en', loadLocale }), [])
+ * const { locale, isLoading, switchLocale } = useLazyLocale(localeSwitch)
+ * <I18nProvider locale={locale} messages={i18n.getMessages(locale)}>
+ * ```
+ *
+ * `locale` flips only after the load, so the provider always has messages;
+ * rapid switches resolve latest-wins, so the UI can never land on a stale one.
+ */
+export function useLazyLocale<L extends string>(
+  localeSwitch: LocaleSwitch<L>
+): { locale: L; isLoading: boolean; switchLocale: (locale: L) => Promise<boolean> } {
+  const state = useSyncExternalStore(
+    localeSwitch.subscribe,
+    localeSwitch.getState,
+    localeSwitch.getState
+  )
+  return useMemo(
+    () => ({
+      locale: state.locale,
+      isLoading: state.isLoading,
+      switchLocale: localeSwitch.switchLocale,
+    }),
+    [state, localeSwitch]
+  )
 }

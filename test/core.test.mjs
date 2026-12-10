@@ -5,8 +5,6 @@ import {
   defineI18n,
   formatMessage,
   getLocaleDirection,
-  getTextDirection,
-  interpolate,
   isRTL,
   makeLocaleResolver,
   missingKeysIn,
@@ -198,12 +196,7 @@ test('formatMessage leaves unknown placeholders visible', () => {
   assert.equal(formatMessage('Hi {name}', { name: 'Ada' }), 'Hi Ada')
   assert.equal(formatMessage('Hi {name} {missing}', { name: 'Ada' }), 'Hi Ada {missing}')
   assert.equal(formatMessage('plain', { extra: 1 }), 'plain')
-  assert.equal(interpolate('{n}', { n: 0 }), '0', 'zero is not falsy here')
-})
-
-test('getTextDirection is the same function as getLocaleDirection', () => {
-  assert.equal(getTextDirection, getLocaleDirection)
-  assert.equal(getTextDirection('he'), 'rtl')
+  assert.equal(formatMessage('{n}', { n: 0 }), '0', 'zero is not falsy here')
 })
 
 test('makeLocaleResolver falls back through exact, base language, default', () => {
@@ -297,4 +290,75 @@ test('defineI18n freezes dictionaries so the template caches cannot go stale', (
     messages.en.a = 'changed'
   }, TypeError)
   assert.equal(frozen.createTranslator('en')('a'), 'A')
+})
+
+test('placeholders never resolve through the prototype chain', () => {
+  const dict = { m: 'Hi {toString}' }
+  assert.equal(buildTranslator(dict)('m', {}), 'Hi {toString}')
+  assert.equal(formatMessage('Hi {toString}', {}), 'Hi {toString}')
+})
+
+test('onMissing reports keys missing everywhere, once per translator', () => {
+  const seen = []
+  const withHook = defineI18n({
+    locales: ['en', 'zh'],
+    defaultLocale: 'en',
+    messages: { en: { a: 'A', only: 'Only en' }, zh: { a: 'A zh' } },
+    onMissing: (info) => seen.push(info),
+  })
+  const t = withHook.createTranslator('zh')
+  assert.equal(t('missing'), 'missing')
+  assert.equal(t('missing'), 'missing')
+  assert.equal(t('only'), 'Only en')
+  assert.deepEqual(seen, [{ locale: 'zh', key: 'missing' }])
+})
+
+test('onMissing reports the full key inside a namespace', () => {
+  const seen = []
+  const withHook = defineI18n({
+    locales: ['en'],
+    defaultLocale: 'en',
+    messages: { en: { ns: { a: 'A' } } },
+    onMissing: (info) => seen.push(info),
+  })
+  withHook.createTranslator('en', 'ns')('nope')
+  assert.deepEqual(seen, [{ locale: 'en', key: 'ns.nope' }])
+})
+
+test('the translator template cache is bounded', () => {
+  const seen = []
+  const bound = defineI18n({
+    locales: ['en'],
+    defaultLocale: 'en',
+    messages: { en: { a: 'A' } },
+    onMissing: (info) => seen.push(info),
+  })
+  const t = bound.createTranslator('en')
+  t('first')
+  assert.equal(seen.length, 1)
+  for (let i = 0; i < 2000; i++) t(`key.${i}`)
+  // The cap cleared the cache, so `first` reports again.
+  t('first')
+  assert.equal(seen.length, 2002)
+  assert.equal(t('a'), 'A', 'real keys still resolve after the clear')
+})
+test('rejects a dictionary that is not a tree of strings', () => {
+  assert.throws(
+    () => defineI18n({ locales: ['en'], defaultLocale: 'en', messages: { en: { a: 42 } } }),
+    /not a dictionary of strings/
+  )
+})
+test('t() renders defaultValue when the key is missing everywhere', () => {
+  const seen = []
+  const i18n = defineI18n({
+    locales: ['en', 'zh'],
+    defaultLocale: 'en',
+    messages: { en: { a: 'A' }, zh: {} },
+    onMissing: (info) => seen.push(info),
+  })
+  const t = i18n.createTranslator('zh')
+  assert.equal(t('nope', { name: 'Z' }, { defaultValue: 'Hi {name}' }), 'Hi Z')
+  assert.equal(t('a', undefined, { defaultValue: 'X' }), 'A')
+  assert.equal(t('nope'), 'nope')
+  assert.deepEqual(seen, [{ locale: 'zh', key: 'nope' }])
 })

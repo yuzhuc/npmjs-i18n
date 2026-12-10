@@ -18,7 +18,9 @@ import {
   Fragment,
   h,
   inject,
+  onUnmounted,
   ref,
+  shallowRef,
   type App,
   type Component,
   type ComputedRef,
@@ -29,9 +31,19 @@ import {
   type VNode,
 } from 'vue'
 import { formatMessage, getLocaleDirection } from './core.js'
-import type { I18n } from './core.js'
+import { hasOwn } from './internal/dictionary.js'
+import type { I18n, LocaleSwitch } from './core.js'
 import { createFormatter } from './format.js'
-import { planLocaleRedirect, readLocaleCookie } from './routing.js'
+import {
+  LOCALE_COOKIE,
+  negotiateLocale,
+  normalizeLocalePath,
+  planLocaleRedirect,
+  readLocaleCookie,
+  stripLocale,
+  writeLocaleCookie,
+  type RedirectOptions,
+} from './routing.js'
 import { parseRich, type RichNode } from './internal/rich.js'
 import type {
   MessageTree,
@@ -82,10 +94,20 @@ type LooseTranslator = (key: string, values?: Values, options?: TranslateOptions
 export type RouteLocationLike = {
   path: string
   params?: Record<string, string | string[] | undefined>
+  query?: Record<string, string | string[] | null | undefined>
+  hash?: string
 }
 
-/** What vue-router accepts from a guard: a `{ path }` target or nothing. */
-export type RouteRedirect = { path: string }
+/**
+ * What vue-router accepts from a guard: a `{ path }` target or nothing.
+ * `query` and `hash` ride along when present, so a locale redirect keeps
+ * `?utm=...` and `#section` instead of dropping them.
+ */
+export type RouteRedirect = {
+  path: string
+  query?: RouteLocationLike['query']
+  hash?: string
+}
 
 /**
  * The slice of vue-router a guard needs. Structural, so this entry does not
@@ -99,6 +121,15 @@ export type VueI18nPluginOptions = {
   /** Initial locale. Omit to start at the default locale. */
   locale?: string
   /**
+   * Start from the stored choice, then the browser's languages, when `locale`
+   * is omitted. Client-only; the server still starts at the default locale.
+   */
+  detect?: boolean
+  /** Cookie that stores the visitor's choice. Defaults to `NEXT_LOCALE`. */
+  cookie?: string
+  /** Write the choice back to the cookie on `setLocale`. Defaults to true. */
+  persist?: boolean
+  /**
    * Wires the router: unprefixed paths are redirected to a locale, and a
    * `/[locale]/…` route sets the locale on every navigation.
    */
@@ -109,6 +140,11 @@ export type VueI18nPluginOptions = {
   landingPath?: string
   /** Match the router's history mode. */
   trailingSlash?: 'never' | 'always'
+  /**
+   * `as-needed` serves the default locale without a prefix (guard only).
+   * The app must serve those bare paths (an optional locale segment).
+   */
+  strategy?: RedirectOptions['strategy']
 }
 
 /**
@@ -122,20 +158,20 @@ export function createI18nPlugin<
 >(i18n: I18n<L, M, D>, options: VueI18nPluginOptions = {}): Plugin {
   return {
     install(app: App) {
-      const locale = ref(i18n.resolveLocale(options.locale)) as Ref<L>
+      const detected =
+        options.locale ??
+        (options.detect === true
+          ? negotiateLocale(i18n, navigatorLanguages(), { preference: storedLocale() })
+          : undefined)
+      const locale = ref(i18n.resolveLocale(detected)) as Ref<L>
 
-      // Templates call `t` on every render; rebuilding the translator there is
-      // the difference between a lookup and a closure per row.
-      const translators = new Map<string, LooseTranslator>()
       const translate: LooseTranslator = (key, values, translateOptions) => {
-        let translator = translators.get(locale.value)
-        if (translator === undefined) {
-          translator = i18n.createTranslator(locale.value) as unknown as LooseTranslator
-          translators.set(locale.value, translator)
-        }
+        const translator = i18n.createTranslator(locale.value) as unknown as LooseTranslator
         return translator(key, values, translateOptions)
       }
 
+      const cookie = options.cookie ?? LOCALE_COOKIE
+      const persist = options.persist !== false
       const context: AnyContext = {
         locale,
         dir: computed(() => getLocaleDirection(locale.value)),
@@ -143,6 +179,7 @@ export function createI18nPlugin<
         t: translate,
         setLocale: (next: string) => {
           locale.value = i18n.resolveLocale(next)
+          if (persist) writeLocaleCookie(locale.value, { name: cookie })
         },
       }
 
@@ -157,8 +194,26 @@ export function createI18nPlugin<
             preference: storedLocale(),
             landingPath: options.landingPath,
             trailingSlash: options.trailingSlash,
+            strategy: options.strategy,
           })
-          if (target !== null) return { path: target }
+          if (target !== null) {
+            // The visitor arrived without a locale: remember the negotiated one,
+            // so the next visit skips detection. A prefix repair keeps the cookie.
+            if (
+              persist &&
+              stripLocale(i18n, to.path) === null &&
+              normalizeLocalePath(i18n, to.path) === null
+            ) {
+              writeLocaleCookie(stripLocale(i18n, target)?.locale ?? i18n.defaultLocale, {
+                name: cookie,
+              })
+            }
+            // vue-router drops the query and hash when the target omits them.
+            const redirect: RouteRedirect = { path: target }
+            if (to.query !== undefined) redirect.query = to.query
+            if (to.hash !== undefined) redirect.hash = to.hash
+            return redirect
+          }
 
           const raw = to.params?.[param]
           const value = Array.isArray(raw) ? raw[0] : raw
@@ -203,16 +258,47 @@ export function useTranslations<
   NS extends NamespaceOf<M[D]> | undefined = undefined,
 >(i18n: I18n<L, M, D>, namespace?: NS): TranslatorFor<M[D], NS> {
   const { locale } = useI18n()
-  const translators = new Map<string, LooseTranslator>()
   const translate: LooseTranslator = (key, values, translateOptions) => {
-    let translator = translators.get(locale.value)
-    if (translator === undefined) {
-      translator = i18n.createTranslator(locale.value as L, namespace) as unknown as LooseTranslator
-      translators.set(locale.value, translator)
-    }
+    const translator = i18n.createTranslator(locale.value as L, namespace) as unknown as LooseTranslator
     return translator(key, values, translateOptions)
   }
   return translate as unknown as TranslatorFor<M[D], NS>
+}
+
+/**
+ * Async locale switching for lazily-loaded dictionaries. Call it in `setup()`:
+ *
+ * ```ts
+ * const loadLocale = createLocaleLoader(i18n, (locale) => import(`./dictionaries/${locale}.json`))
+ * const localeSwitch = createLocaleSwitch({ initialLocale: 'en', loadLocale })
+ * const { locale, isLoading, switchLocale } = useLazyLocale(localeSwitch)
+ * ```
+ *
+ * The plugin locale flips only after the load, so templates always have
+ * messages; rapid switches resolve latest-wins.
+ */
+export function useLazyLocale<L extends string>(
+  localeSwitch: LocaleSwitch<L>
+): {
+  locale: Ref<L>
+  isLoading: ComputedRef<boolean>
+  switchLocale: (locale: L) => Promise<boolean>
+} {
+  const { locale, setLocale } = useI18n<L>()
+  const state = shallowRef(localeSwitch.getState())
+  onUnmounted(
+    localeSwitch.subscribe(() => {
+      state.value = localeSwitch.getState()
+    })
+  )
+
+  async function switchLocale(target: L): Promise<boolean> {
+    const applied = await localeSwitch.switchLocale(target)
+    if (applied) setLocale(target)
+    return applied
+  }
+
+  return { locale, isLoading: computed(() => state.value.isLoading), switchLocale }
 }
 
 /** Date/number formatting in the current locale; recomputes when it changes. */
@@ -239,7 +325,7 @@ function renderVueRich(nodes: RichNode[], components: VueTransComponents): VNode
       continue
     }
 
-    const component = components[node.name]
+    const component = hasOwn(components, node.name) ? components[node.name] : undefined
     if (component === undefined) {
       // Unknown tag: keep the marker and its content literally.
       out.push(createTextVNode(node.selfClosing ? `<${node.name}/>` : `<${node.name}>`))
@@ -264,6 +350,7 @@ function renderVueRich(nodes: RichNode[], components: VueTransComponents): VNode
  *
  * `components` takes a tag name or a component definition. Slots would be more
  * idiomatic Vue, but a prop keeps this identical to React's `Trans`.
+ * Like React's, `text` only interpolates `{name}`; ICU and plural forms need `t` + `id`.
  */
 export const Trans = defineComponent({
   name: 'YuzhucTrans',

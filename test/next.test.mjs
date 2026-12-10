@@ -125,6 +125,7 @@ test('getI18nLocaleOrNull returns null for an undeclared locale', async () => {
   assert.equal(await getI18nLocaleOrNull({ language: 'zh' }, i18n, { param: 'language' }), 'zh')
   assert.equal(await getI18nLocaleOrNull({ language: 'fr' }, i18n, { param: 'language' }), null)
   assert.equal(await getI18nLocaleOrNull(Promise.resolve({ locale: 'en' }), i18n), 'en')
+  assert.equal(await getI18nLocaleOrNull({ locale: 'EN' }, i18n), null, 'membership is exact: EN was never built')
 })
 
 test('getI18n still falls back, so callers can choose either behaviour', async () => {
@@ -180,7 +181,7 @@ test('createLocaleMiddleware redirects with a plain Response', async () => {
   )
   assert.equal(response.status, 307)
   assert.equal(response.headers.get('location'), 'http://localhost/zh/dashboard')
-  assert.equal(response.headers.get('vary'), 'Accept-Language')
+  assert.equal(response.headers.get('vary'), 'Accept-Language, Cookie')
 })
 
 test('createLocaleMiddleware prefers the cookie and keeps the query', async () => {
@@ -213,4 +214,117 @@ test('createLocaleMiddleware status is configurable', async () => {
   const middleware = createLocaleMiddleware(i18n, { status: 308 })
   const response = middleware(new Request('http://localhost/', { headers: { 'accept-language': 'zh' } }))
   assert.equal(response.status, 308)
+})
+
+test('createLocaleMiddleware honours as-needed: the default locale stays bare', async () => {
+  const { createLocaleMiddleware } = await import('../dist/esm/next.js')
+  const middleware = createLocaleMiddleware(i18n, { strategy: 'as-needed' })
+
+  const repaired = middleware(
+    new Request('http://localhost/en/home', { headers: { 'accept-language': 'en' } })
+  )
+  assert.equal(repaired.headers.get('location'), 'http://localhost/home')
+
+  const bare = middleware(
+    new Request('http://localhost/home', { headers: { 'accept-language': 'en' } })
+  )
+  assert.equal(bare, undefined)
+
+  const prefixed = middleware(
+    new Request('http://localhost/home', { headers: { 'accept-language': 'zh' } })
+  )
+  assert.equal(prefixed.headers.get('location'), 'http://localhost/zh/home')
+})
+
+test('createLocaleMiddleware persists the negotiated locale, never a repair', async () => {
+  const { createLocaleMiddleware } = await import('../dist/esm/next.js')
+  const middleware = createLocaleMiddleware(i18n)
+
+  const negotiated = middleware(
+    new Request('http://localhost/foo', { headers: { 'accept-language': 'zh' } })
+  )
+  assert.ok(negotiated.headers.get('set-cookie').startsWith('NEXT_LOCALE=zh;'))
+  assert.ok(!negotiated.headers.get('set-cookie').includes('secure'))
+  assert.equal(negotiated.headers.get('cache-control'), 'no-store')
+
+  const repair = middleware(
+    new Request('http://localhost/EN/home', { headers: { cookie: 'NEXT_LOCALE=zh' } })
+  )
+  assert.equal(repair.headers.get('location'), 'http://localhost/en/home')
+  assert.equal(repair.headers.get('set-cookie'), null)
+
+  const off = createLocaleMiddleware(i18n, { setCookie: false })(
+    new Request('http://localhost/foo', { headers: { 'accept-language': 'zh' } })
+  )
+  assert.equal(off.headers.get('set-cookie'), null)
+})
+
+test('createLocaleMiddleware marks the cookie secure on https', async () => {
+  const { createLocaleMiddleware } = await import('../dist/esm/next.js')
+  const middleware = createLocaleMiddleware(i18n)
+  const response = middleware(
+    new Request('https://example.com/foo', { headers: { 'accept-language': 'zh' } })
+  )
+  assert.ok(response.headers.get('set-cookie').includes('; secure'))
+})
+
+test('inline forms tolerate pipes inside braces and padding around them', () => {
+  const msg = 'one:{g, select, a {x|y} other {z}}|other:{n}'
+  assert.equal(selectPluralForm(msg, 1, 'en'), '{g, select, a {x|y} other {z}}')
+  assert.equal(selectPluralForm(msg, 5, 'en'), '{n}')
+  assert.equal(selectPluralForm('one: a | other: b', 1, 'en'), 'a')
+  assert.equal(selectPluralForm('one: a | other: b', 2, 'en'), 'b')
+  assert.equal(selectPluralForm("one:'{'|other:x", 1, 'en'), "'{'")
+  assert.equal(selectPluralForm("one:' x'|other:y", 1, 'en'), "' x'")
+})
+
+test('createLocaleMiddleware redirects across hosts before path routing', async () => {
+  const { createLocaleMiddleware } = await import('../dist/esm/next.js')
+  const domains = [
+    { domain: 'en.example.com', defaultLocale: 'en' },
+    { domain: 'zh.example.com', defaultLocale: 'zh' },
+  ]
+  const middleware = createLocaleMiddleware(i18n, { domains })
+
+  const crossHost = middleware(
+    new Request('http://en.example.com/home?x=1', { headers: { 'accept-language': 'zh' } })
+  )
+  assert.equal(crossHost.status, 307)
+  assert.equal(crossHost.headers.get('location'), 'https://zh.example.com/home?x=1')
+  assert.equal(crossHost.headers.get('set-cookie'), null)
+  assert.equal(crossHost.headers.get('vary'), 'Accept-Language, Cookie')
+
+  const home = middleware(
+    new Request('http://zh.example.com/home', { headers: { 'accept-language': 'zh' } })
+  )
+  assert.equal(home.headers.get('location'), 'http://zh.example.com/zh/home')
+
+  const local = middleware(
+    new Request('http://localhost/home', { headers: { 'accept-language': 'zh' } })
+  )
+  assert.equal(local.headers.get('location'), 'http://localhost/zh/home')
+})
+
+test('localeMetadata puts the canonical on the locale host', async () => {
+  const { localeMetadata } = await import('../dist/esm/next.js')
+  const meta = await localeMetadata(i18n, { locale: 'zh' }, {
+    path: '/home',
+    baseUrl: 'https://example.com',
+    domains: [
+      { domain: 'en.example.com', defaultLocale: 'en' },
+      { domain: 'zh.example.com', defaultLocale: 'zh' },
+    ],
+  })
+  assert.equal(meta.alternates.canonical, 'https://zh.example.com/home')
+  assert.equal(meta.openGraph.url, 'https://zh.example.com/home')
+})
+
+test('localeMetadata serves the default locale bare under as-needed', async () => {
+  const { localeMetadata } = await import('../dist/esm/next.js')
+  const meta = await localeMetadata(i18n, { locale: 'en' }, {
+    path: '/home',
+    baseUrl: 'https://example.com',
+    strategy: 'as-needed',
+  })
+  assert.equal(meta.alternates.canonical, 'https://example.com/home')
 })

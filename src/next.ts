@@ -2,10 +2,21 @@ import type { I18n } from './core.js'
 import type { MessageTree } from './internal/types.js'
 import { resolveLocaleParam } from './internal/params.js'
 import { localeParams } from './render.js'
-import { LOCALE_COOKIE, planLocaleRedirect, readLocaleCookie } from './routing.js'
+import {
+  LOCALE_COOKIE,
+  normalizeLocalePath,
+  planDomainRedirect,
+  planLocaleRedirect,
+  readLocaleCookie,
+  serializeLocaleCookie,
+  stripLocale,
+  type LocaleDomain,
+  type RedirectOptions,
+} from './routing.js'
 import type { TranslatorFor, Widen } from './internal/types.js'
 import {
   buildPageMetadata,
+  type DomainSeoOptions,
   type HreflangMap,
   type OgLocaleMap,
   type PageMetadataInput,
@@ -21,8 +32,6 @@ export type ParamOptions = {
   /** Route segment name. Defaults to `'locale'`; use `'language'` for `app/[language]/…`. */
   param?: string
 }
-
-type AnyDict = { readonly [K in string]: MessageTree }
 
 /**
  * Builds the `generateStaticParams` implementation for the root segment.
@@ -67,43 +76,15 @@ export async function getI18n<
   t: TranslatorFor<M[D], undefined>
   /** The current locale's dictionary. */
   dictionary: Widen<M[D]>
-  /** Alias of `dictionary`, matching the shape a hand-written helper returns. */
-  dict: Widen<M[D]>
 }> {
   const raw = await resolveLocaleParam(params, options.param ?? 'locale')
   const locale = i18n.resolveLocale(raw)
   const dictionary = i18n.getMessages(locale)
   return {
     locale,
-    t: translatorFor(i18n, locale) as TranslatorFor<M[D], undefined>,
+    t: i18n.createTranslator(locale),
     dictionary,
-    dict: dictionary,
   }
-}
-
-type AnyI18n = I18n<string, { readonly [K in string]: MessageTree }, string>
-
-/**
- * `createTranslator` is pure — same dictionary in, same closure out — so caching
- * it per locale is always safe. A layout and the pages under it then share one
- * translator instead of rebuilding it per call. Keyed on the i18n instance so
- * separate instances never mix.
- */
-const translatorCaches = new WeakMap<object, Map<string, unknown>>()
-
-function translatorFor(i18n: object, locale: string): unknown {
-  const create = (i18n as AnyI18n).createTranslator
-  let perLocale = translatorCaches.get(i18n)
-  if (perLocale === undefined) {
-    perLocale = new Map()
-    translatorCaches.set(i18n, perLocale)
-  }
-  let translator = perLocale.get(locale)
-  if (translator === undefined) {
-    translator = create.call(i18n, locale)
-    perLocale.set(locale, translator)
-  }
-  return translator
 }
 
 /** Just the resolved locale, for layouts that only need `<html lang>`. */
@@ -151,10 +132,7 @@ export async function getI18nLocaleOrNull<
  * runtime dependency of this entry.
  */
 
-
-export type { AnyDict }
-
-export type LocaleMetadataOptions<L extends string, Dict> = ParamOptions & {
+export type LocaleMetadataOptions<L extends string, Dict> = ParamOptions & DomainSeoOptions<L> & {
   /** Route without a locale prefix, e.g. `/home`. */
   path: string
   /**
@@ -222,6 +200,9 @@ export async function localeMetadata<
     ogLocaleMap: options.ogLocaleMap,
     hreflangMap: options.hreflangMap,
     trailingSlash: options.trailingSlash,
+    domains: options.domains,
+    protocol: options.protocol,
+    strategy: options.strategy,
     title: strings?.title,
     description: strings?.description,
   })
@@ -237,6 +218,29 @@ export type LocaleMiddlewareOptions = {
   ignore?: RegExp
   /** Redirect status. `307` keeps the method; `308` may be cached by a CDN. */
   status?: number
+  /**
+   * `as-needed` serves the default locale without a prefix: an unprefixed
+   * path stays as-is, and a default-prefixed one redirects to the bare path.
+   * The app must serve those bare paths (an optional locale segment).
+   */
+  strategy?: RedirectOptions['strategy']
+  /**
+   * Persist the negotiated locale in a cookie on redirect, so the next visit
+   * skips `Accept-Language`. Only set when the redirect came from negotiation,
+   * never on a prefix repair. Defaults to true.
+   */
+  setCookie?: boolean
+  /** Secure flag for that cookie. Defaults to the request protocol. */
+  secure?: boolean
+  /**
+   * Host-to-locale map for domain routing (`en.example.com` serves English
+   * at bare paths). A visitor whose negotiated locale lives on another host
+   * is sent there before path routing runs; unknown hosts (localhost,
+   * preview deploys) fall through to path routing.
+   */
+  domains?: readonly LocaleDomain<string>[]
+  /** URL scheme for cross-host redirects. Defaults to `'https://'`. */
+  protocol?: string
 }
 
 /** `_next`, the API and anything with an extension. */
@@ -274,19 +278,63 @@ export function createLocaleMiddleware<
     const url = new URL(request.url)
     if (ignore.test(url.pathname)) return
 
-    const target = planLocaleRedirect(i18n, url.pathname, request.headers.get('accept-language'), {
-      preference: readLocaleCookie(request.headers.get('cookie'), cookie),
+    const acceptLanguage = request.headers.get('accept-language')
+    const preference = readLocaleCookie(request.headers.get('cookie'), cookie)
+    if (options.domains !== undefined) {
+      const crossHost = planDomainRedirect(i18n, url.hostname, url.pathname, acceptLanguage, {
+        preference,
+        domains: options.domains as readonly LocaleDomain<L>[],
+        protocol: options.protocol,
+      })
+      // Absolute already; the query is reattached, but no cookie: without a
+      // Domain attribute it would never reach the other host.
+      if (crossHost !== null) return redirect(`${crossHost}${url.search}`, status)
+    }
+
+    const target = planLocaleRedirect(i18n, url.pathname, acceptLanguage, {
+      preference,
       landingPath: options.landingPath,
       trailingSlash: options.trailingSlash,
+      strategy: options.strategy,
     })
     if (target === null) return
 
     // A relative `Location` makes Next throw "Invalid URL" when it processes
     // the response, so resolve it against the request.
     const location = new URL(`${target}${url.search}`, url).toString()
-    return new Response(null, {
+    // A negotiated redirect is the one moment the server knows the visitor's
+    // locale better than the cookie does; a prefix repair must not clobber it.
+    const negotiated =
+      stripLocale(i18n, url.pathname) === null &&
+      normalizeLocalePath(i18n, url.pathname) === null
+    return redirect(
+      location,
       status,
-      headers: { location, vary: 'Accept-Language' },
-    })
+      options.setCookie !== false && negotiated
+        ? serializeLocaleCookie(stripLocale(i18n, target)?.locale ?? i18n.defaultLocale, {
+            name: cookie,
+            secure: options.secure ?? url.protocol === 'https:',
+          })
+        : undefined
+    )
   }
+}
+
+/**
+ * A redirect answer with the headers every locale redirect needs: `Vary`
+ * names both inputs, and the per-visitor response is never cached.
+ */
+function redirect(location: string, status: number, setCookie?: string): Response {
+  return new Response(null, {
+    status,
+    headers: {
+      location,
+      // The redirect reads the cookie too; without naming it, a shared cache
+      // could serve one visitor's redirect to another.
+      vary: 'Accept-Language, Cookie',
+      // Per-visitor by construction: never let a shared cache store it.
+      'cache-control': 'no-store',
+      ...(setCookie === undefined ? {} : { 'set-cookie': setCookie }),
+    },
+  })
 }

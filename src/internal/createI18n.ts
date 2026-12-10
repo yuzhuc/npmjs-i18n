@@ -11,7 +11,7 @@ import type {
   Widen,
 } from './types.js'
 import { makeLocaleResolver } from './locale.js'
-import { missingKeysIn, placeholderMismatches, resolveMessage } from './dictionary.js'
+import { checkDictionaries, isMessageTree, missingKeysIn, placeholderMismatches, resolveMessage } from './dictionary.js'
 import { buildTranslator } from './translator.js'
 
 /**
@@ -34,6 +34,9 @@ export function defineI18n<
   for (const locale of locales) {
     if (messages[locale] === undefined) {
       throw new Error(`[i18n] no messages provided for locale "${locale}".`)
+    }
+    if (isMessageTree(messages[locale]) === false) {
+      throw new Error(`[i18n] messages for "${locale}" is not a dictionary of strings.`)
     }
   }
 
@@ -70,26 +73,7 @@ export function defineI18n<
     placeholderMismatches(fallbackMessages, getMessages(locale))
 
   function checkMessages(): void {
-    if (typeof process === 'undefined' || process.env.NODE_ENV !== 'development') return
-    for (const locale of locales) {
-      // The default locale is the reference; reporting it against itself would
-      // always be empty and would hide a genuinely empty dictionary.
-      if (locale === defaultLocale) continue
-      const { missing, surplus } = messageReport(locale)
-      if (missing.length > 0) {
-        console.warn(`[i18n] Missing keys in "${locale}": ${missing.join(', ')}`)
-      }
-      if (surplus.length > 0) {
-        console.warn(`[i18n] Keys in "${locale}" are absent from "${defaultLocale}": ${surplus.join(', ')}`)
-      }
-      for (const { key, missing: gone, surplus: extra } of placeholderReport(locale)) {
-        const parts = [
-          gone.length === 0 ? '' : `missing ${gone.map((name) => `{${name}}`).join(', ')}`,
-          extra.length === 0 ? '' : `unexpected ${extra.map((name) => `{${name}}`).join(', ')}`,
-        ].filter((part) => part !== '')
-        console.warn(`[i18n] "${key}" in "${locale}" does not match "${defaultLocale}": ${parts.join('; ')}`)
-      }
-    }
+    checkDictionaries(locales, defaultLocale, messageReport, placeholderReport)
   }
 
   const getLocaleLabel = (locale: string): LocaleLabel => {
@@ -125,7 +109,8 @@ export function defineI18n<
         current,
         namespace,
         current === fallbackMessages ? undefined : fallbackMessages,
-        resolveLocale(locale)
+        resolveLocale(locale),
+        config.onMissing
       )
       perLocale.set(ns, translator)
     }
@@ -152,7 +137,7 @@ export function defineI18n<
   }
 }
 
-function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T): T {
   if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return value
   Object.freeze(value)
   for (const key of Object.keys(value)) deepFreeze((value as Record<string, unknown>)[key])

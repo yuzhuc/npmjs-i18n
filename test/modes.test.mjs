@@ -6,7 +6,6 @@ import {
   createPprPlan,
   createRenderPlan,
   createSsgPlan,
-  isrLocale,
 } from '../dist/esm/render.js'
 import { getI18n } from '../dist/esm/next.js'
 
@@ -35,11 +34,6 @@ test('the isr plan keeps prerendering but renders unlisted urls on demand', () =
   assert.equal(plan.resolveLocale('fr'), null, 'the caller must 404 instead of caching the fallback')
 })
 
-test('isrLocale is the guard to call before rendering', () => {
-  assert.equal(isrLocale(i18n, 'zh'), 'zh')
-  assert.equal(isrLocale(i18n, 'fr'), null)
-})
-
 test('the ppr plan matches ssg: the shell needs a build-time locale', () => {
   const plan = createPprPlan(i18n, { paths: ['/about'] })
   assert.equal(plan.mode, 'ppr')
@@ -56,4 +50,14 @@ test('every mode shares one implementation', () => {
 test('a prerendered page can resolve its dictionary at build time', async () => {
   const { locale } = await getI18n({ locale: 'zh' }, i18n)
   assert.equal(i18n.getMessages(locale).hi, '你好', 'build-time rendering uses the real dictionary')
+})
+
+test('the ssg plan lists bare paths for the default locale under as-needed', () => {
+  const plan = createSsgPlan(i18n, { paths: ['/', '/about'], landingPath: '/dashboard', strategy: 'as-needed' })
+  assert.deepEqual(plan.routes, ['/dashboard', '/about', '/zh/dashboard', '/zh/about'])
+})
+
+test('as-needed without a landing path keeps the bare root', () => {
+  const plan = createSsgPlan(i18n, { strategy: 'as-needed' })
+  assert.deepEqual(plan.routes, ['/', '/zh'])
 })

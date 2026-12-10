@@ -13,7 +13,8 @@ export function parseAcceptLanguage(header: string | null | undefined): Preferen
   if (!header) return []
   const preferences: Preference[] = []
 
-  for (const entry of header.split(',')) {
+  // Bounded: a hostile 8KB header would otherwise sort thousands of entries per request.
+  for (const entry of header.split(',', 64)) {
     const [rawTag, ...params] = entry.split(';')
     const tag = normalizeLocaleTag(rawTag)
     if (tag.length === 0) continue
@@ -169,6 +170,11 @@ export function negotiateLocale<L extends string, M extends MessagesByLocale<L>,
 export type TrailingSlash = 'never' | 'always'
 
 export type RedirectOptions = NegotiateOptions & {
+  /**
+   * `as-needed` serves the default locale without a prefix: an unprefixed
+   * path stays as-is, and a default-prefixed one redirects to the bare path.
+   * The app must serve those bare paths (an optional locale segment).
+   */
   strategy?: 'always' | 'as-needed'
   /**
    * Match `trailingSlash` in `next.config`. `'always'` appends `/` to every
@@ -276,10 +282,20 @@ function decideRedirect<L extends string, M extends MessagesByLocale<L>, D exten
   options: RedirectOptions
 ): string | null {
   const landing = options.landingPath === undefined ? '' : normalizeLanding(options.landingPath)
+  // Under `as-needed` the default locale has no prefix: its root is `/`,
+  // or the landing path when a bare root is not servable.
+  const defaultRoot = landing === '' ? '/' : landing
 
   // Repeated prefixes are broken regardless of the browser's language.
   const normalized = normalizeLocalePath(i18n, pathname)
   if (normalized !== null) {
+    if (options.strategy === 'as-needed') {
+      const stripped = stripLocale(i18n, normalized)
+      if (stripped !== null && stripped.locale === i18n.defaultLocale) {
+        const bare = stripped.path === '/' ? defaultRoot : stripped.path
+        return withTrailingSlash(bare, options.trailingSlash)
+      }
+    }
     return withTrailingSlash(withLanding(i18n, normalized, landing), options.trailingSlash)
   }
 
@@ -292,6 +308,9 @@ function decideRedirect<L extends string, M extends MessagesByLocale<L>, D exten
   )
   if (declared !== undefined) {
     const rest = pathname.slice(first.length + 1)
+    if (options.strategy === 'as-needed' && declared === i18n.defaultLocale) {
+      return withTrailingSlash(rest === '' ? defaultRoot : rest, options.trailingSlash)
+    }
     const canonical = `/${declared}${rest}`
     // `/zh` is the locale root; send it to the landing page when there is one.
     if (rest === '' && landing !== '') {
@@ -312,7 +331,7 @@ function decideRedirect<L extends string, M extends MessagesByLocale<L>, D exten
 }
 
 /** Normalizes to a leading slash and no trailing one. */
-function normalizeLanding(path: string): string {
+export function normalizeLanding(path: string): string {
   const withSlash = path.startsWith('/') ? path : `/${path}`
   return withSlash === '/' ? '' : withSlash.replace(/\/+$/, '')
 }
@@ -351,6 +370,11 @@ export type SwitchLocaleOptions = {
   trailingSlash?: TrailingSlash
   /** Where a bare locale root should land, e.g. `/dashboard`. */
   landingPath?: string
+  /**
+   * `as-needed` serves the default locale without a prefix, so switching to
+   * it returns the bare path.
+   */
+  strategy?: 'always' | 'as-needed'
 }
 
 /**
@@ -373,9 +397,127 @@ export function switchLocalePath<L extends string, M extends MessagesByLocale<L>
   const path = stripped === null ? normalized : stripped.path
   const landing = options.landingPath === undefined ? '' : normalizeLanding(options.landingPath)
   const rest = path === '/' ? '' : path.replace(/\/+$/, '')
+  if (options.strategy === 'as-needed' && locale === i18n.defaultLocale) {
+    return withTrailingSlash(rest === '' ? (landing === '' ? '/' : landing) : rest, options.trailingSlash)
+  }
   return withTrailingSlash(`/${locale}${rest === '' ? landing : rest}`, options.trailingSlash)
 }
 
+/**
+ * One host in a domain-routed site: `en.example.com` serves English at bare
+ * paths, `zh.example.com` serves Chinese. Hosts carry no scheme or port.
+ */
+export type LocaleDomain<L extends string> = {
+  /** Host without scheme or port, e.g. `'en.example.com'`. */
+  domain: string
+  /** Locale served at this host's bare paths. */
+  defaultLocale: L
+  /** Every locale this host serves; defaults to `[defaultLocale]`. */
+  locales?: readonly L[]
+}
+
+export type DomainOptions<L extends string> = {
+  /** Host-to-locale map. Unknown hosts fall through to path routing. */
+  domains: readonly LocaleDomain<L>[]
+  /** URL scheme for cross-host links. Defaults to `'https://'`. */
+  protocol?: string
+}
+
+/** `EN.example.com:3000` -> `en.example.com`; bracketed IPv6 keeps its brackets. */
+export function normalizeHost(host: string): string {
+  const bare = host.trim().toLowerCase()
+  if (bare.startsWith('[')) {
+    const end = bare.indexOf(']')
+    return end === -1 ? bare : bare.slice(0, end + 1)
+  }
+  const cut = bare.lastIndexOf(':')
+  return cut === -1 ? bare : bare.slice(0, cut)
+}
+
+/** `'https://'`, `'https:'` and `'https'` all mean `https`. */
+export function schemeOf(protocol?: string): string {
+  return (protocol ?? 'https://').replace(/:\/*$/, '')
+}
+
+function domainLocales<L extends string>(domain: LocaleDomain<L>): readonly L[] {
+  return domain.locales ?? [domain.defaultLocale]
+}
+
+/**
+ * The locale a host serves by default, or null when no domain claims it.
+ * Unknown hosts (localhost, preview deploys) fall through to path routing,
+ * so development never redirects.
+ */
+export function localeFromHost<L extends string>(
+  host: string | null | undefined,
+  domains: readonly LocaleDomain<L>[]
+): L | null {
+  if (!host) return null
+  const wanted = normalizeHost(host)
+  return domains.find((domain) => normalizeHost(domain.domain) === wanted)?.defaultLocale ?? null
+}
+
+/** The first host serving `locale`, or null when locales live on paths. */
+export function hostForLocale<L extends string>(
+  locale: L,
+  domains: readonly LocaleDomain<L>[]
+): string | null {
+  const found = domains.find((domain) => domainLocales(domain).includes(locale))
+  return found === undefined ? null : normalizeHost(found.domain)
+}
+
+/**
+ * The absolute URL on the right host when the current one does not serve the
+ * negotiated locale, or null to stay (unknown host, subset locale, or already
+ * home). Runs before path routing: it keeps the pathname untouched and lets
+ * the target host's own middleware finish prefixing, so strategies may differ
+ * per domain. The query string is the caller's to reattach.
+ */
+export function planDomainRedirect<
+  L extends string,
+  M extends MessagesByLocale<L>,
+  D extends L = L,
+>(
+  i18n: I18n<L, M, D>,
+  host: string | null | undefined,
+  pathname: string,
+  acceptLanguage: string | null | undefined,
+  options: NegotiateOptions & DomainOptions<L>
+): string | null {
+  if (!host) return null
+  const wanted = normalizeHost(host)
+  const current = options.domains.find((domain) => normalizeHost(domain.domain) === wanted)
+  if (current === undefined) return null
+  const preferred = negotiateLocale(i18n, acceptLanguage, options)
+  if (domainLocales(current).includes(preferred)) return null
+  const target = hostForLocale(preferred, options.domains)
+  if (target === null || target === wanted) return null
+  return `${schemeOf(options.protocol)}://${target}${pathname}`
+}
+
+/**
+ * The same page in another locale's domain, for a language picker that
+ * crosses hosts. Stays a same-host prefixed path when the locale has no
+ * domain, or when it already lives on the current host.
+ */
+export function switchDomainUrl<
+  L extends string,
+  M extends MessagesByLocale<L>,
+  D extends L = L,
+>(
+  i18n: I18n<L, M, D>,
+  host: string | null | undefined,
+  pathname: string,
+  locale: L,
+  options: SwitchLocaleOptions & DomainOptions<L>
+): string {
+  const path = switchLocalePath(i18n, pathname, locale, options)
+  const target = hostForLocale(locale, options.domains)
+  if (target === null || (host !== null && host !== undefined && target === normalizeHost(host))) {
+    return path
+  }
+  return `${schemeOf(options.protocol)}://${target}${path}`
+}
 /** Cookie that stores the visitor's language choice. */
 export const LOCALE_COOKIE = 'NEXT_LOCALE'
 
@@ -399,22 +541,41 @@ export function readLocaleCookie(
   return null
 }
 
+export type LocaleCookieOptions = {
+  name?: string
+  maxAge?: number
+  path?: string
+  secure?: boolean
+  /**
+   * Shares the choice across subdomains (`Domain=.example.com`). Leave unset
+   * and the cookie stays on the host that wrote it.
+   */
+  domain?: string
+}
+
+/**
+ * Serializes the locale cookie for a `Set-Cookie` header (middleware) or
+ * `document.cookie` (client). One serializer, so both sides agree on the
+ * attributes.
+ */
+export function serializeLocaleCookie(locale: string, options: LocaleCookieOptions = {}): string {
+  const name = options.name ?? LOCALE_COOKIE
+  const maxAge = options.maxAge ?? 60 * 60 * 24 * 365
+  const path = options.path ?? '/'
+  const domain = options.domain === undefined ? '' : `; domain=${options.domain}`
+  return `${name}=${encodeURIComponent(locale)}; path=${path}; max-age=${maxAge}; samesite=lax${domain}${options.secure === true ? '; secure' : ''}`
+}
+
 /**
  * Persists the visitor's choice, so the next visit skips `Accept-Language`.
  * Client-only: a Server Component has no `document`, and a cookie written on
  * the server belongs in a response header instead.
  */
-export function writeLocaleCookie(
-  locale: string,
-  options: { name?: string; maxAge?: number; path?: string; secure?: boolean } = {}
-): void {
+export function writeLocaleCookie(locale: string, options: LocaleCookieOptions = {}): void {
   if (typeof document === 'undefined') return
-  const name = options.name ?? LOCALE_COOKIE
-  const maxAge = options.maxAge ?? 60 * 60 * 24 * 365
-  const path = options.path ?? '/'
   // Default to the page's own protocol: an explicit `secure: false` is the
   // only way to keep the cookie off an https site.
   const secure =
     options.secure ?? (typeof location !== 'undefined' && location.protocol === 'https:')
-  document.cookie = `${name}=${encodeURIComponent(locale)}; path=${path}; max-age=${maxAge}; samesite=lax${secure ? '; secure' : ''}`
+  document.cookie = serializeLocaleCookie(locale, { ...options, secure })
 }

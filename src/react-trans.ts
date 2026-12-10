@@ -1,14 +1,17 @@
 import { cloneElement, createElement, Fragment, isValidElement, type ReactNode } from 'react'
 import { formatMessage } from './core.js'
+import { hasOwn } from './internal/dictionary.js'
 import { parseRich, type RichNode } from './internal/rich.js'
 import type { TFunction, TranslateOptions, Values } from './internal/types.js'
 
 /**
  * `Trans` renders a message containing `<tag>…</tag>` markers, replacing each
  * tag with the React node given in `components`. The text inside a tag becomes
- * that node's children, so `<strong />` is enough. A component may also be a
- * function receiving those children. Self-closing `<br/>` is supported, and
- * tags nest: `<b>bold <i>italic</i></b>`.
+ * that node's children, so `<strong />` is enough. A tag name string works
+ * too (`{ b: 'strong' }`), like Vue's `Trans`. A component may also be a
+ * function receiving those children — a plain render function, so it must not
+ * use hooks; pass a hook-using component as an element instead. Self-closing
+ * `<br/>` is supported, and tags nest: `<b>bold <i>italic</i></b>`.
  *
  * This module has no client directive on purpose. It does not use hooks, so it
  * renders on the server (where the text reaches the HTML) and on the client,
@@ -25,7 +28,7 @@ export type TransProps<K extends string = string, D = unknown> = {
   t?: TFunction<K, D>
   /** The message key. Inferred from `t`, so a scoped `t` rejects outside keys. */
   id?: NoInfer<K>
-  /** The message itself. `{name}` placeholders are filled from `values`. */
+  /** The message itself. `{name}` placeholders are filled from `values` (simple interpolation only - ICU and plural forms need `t` + `id`). */
   text?: string
   values?: Values
   /**
@@ -46,7 +49,7 @@ function renderRich(message: string, components: TransComponents): ReactNode[] {
     nodes.map((node, index) => {
       if (node.kind === 'text') return createElement(Fragment, { key: index }, node.value)
 
-      const component = components[node.name]
+      const component = hasOwn(components, node.name) ? components[node.name] : undefined
       const children = render(node.children)
 
       if (component === undefined) {
@@ -57,6 +60,16 @@ function renderRich(message: string, components: TransComponents): ReactNode[] {
           ...(node.selfClosing
             ? []
             : [createElement(Fragment, null, children), `</${node.name}>` as const])
+        )
+      }
+
+      // A tag name, like Vue's `{ b: 'strong' }`: without this branch the
+      // string falls through below and renders as literal text.
+      if (typeof component === 'string') {
+        return createElement(
+          Fragment,
+          { key: index },
+          node.selfClosing ? createElement(component) : createElement(component, null, children)
         )
       }
 

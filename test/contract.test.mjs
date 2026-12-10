@@ -59,24 +59,6 @@ test('client falls back to the default locale exactly like the server', () => {
   assert.equal(rendered, '<p>English only</p>', 'client must not render the raw key')
 })
 
-test('the provider accepts `dictionary` as an alias of `messages`', () => {
-  const html = renderToStaticMarkup(
-    createElement(
-      I18nProvider,
-      { locale: 'zh', dictionary: i18n.getMessages('zh') },
-      createElement(Greeting)
-    )
-  )
-  assert.equal(html, '<p>你好</p>')
-})
-
-test('getI18n exposes `dict` alongside `dictionary`', async () => {
-  const { getI18n } = await import('../dist/esm/next.js')
-  const result = await getI18n({ locale: 'zh' }, i18n)
-  assert.equal(result.dict, result.dictionary)
-  assert.equal(result.dict.common.title, '你好')
-})
-
 test('getBaseUrl falls back to NEXT_PUBLIC_SITE_DOMAIN', async () => {
   const { getBaseUrl } = await import('../dist/esm/seo.js')
   const previous = process.env.NEXT_PUBLIC_SITE_DOMAIN

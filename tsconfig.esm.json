@@ -7,10 +7,12 @@
     "jsx": "react-jsx",
     "strict": true,
     "declaration": true,
+    "removeComments": true,
     "verbatimModuleSyntax": true,
     "rootDir": "src",
     "outDir": "dist/esm",
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "types": ["node", "react"]
   },
   "include": ["src"]
 }

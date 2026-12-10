@@ -4,18 +4,29 @@ import { defineI18n } from '../dist/esm/core.js'
 import {
   buildPageMetadata,
   generateAlternates,
+  generateBreadcrumbJsonLd,
   generateRobots,
   generateSitemap,
   getBaseUrl,
+  serializeSitemap,
+  serializeSitemapIndex,
+  splitSitemapRoutes,
 } from '../dist/esm/seo.js'
 import {
   LOCALE_COOKIE,
+  hostForLocale,
+  localeFromHost,
   negotiateLocale,
+  normalizeHost,
   parseAcceptLanguage,
   normalizeLocalePath,
+  planDomainRedirect,
   planLocaleRedirect,
   readLocaleCookie,
+  schemeOf,
+  serializeLocaleCookie,
   stripLocale,
+  switchDomainUrl,
   switchLocalePath,
   withTrailingSlash,
   writeLocaleCookie,
@@ -122,6 +133,10 @@ test('parseAcceptLanguage orders by quality and drops q=0', () => {
   assert.deepEqual(parseAcceptLanguage(null), [])
 })
 
+test('parseAcceptLanguage caps a hostile header at 64 entries', () => {
+  const header = Array.from({ length: 200 }, (_, i) => `x${i};q=0.5`).join(',')
+  assert.equal(parseAcceptLanguage(header).length, 64)
+})
 test('negotiateLocale prefers exact, then base language, then default', () => {
   assert.equal(negotiateLocale(i18n, 'zh-CN,zh;q=0.9'), 'zh')
   assert.equal(negotiateLocale(i18n, 'ja;q=0.1,en;q=0.2'), 'en')
@@ -163,6 +178,21 @@ test('as-needed strategy serves the default locale without a prefix', () => {
   assert.equal(planLocaleRedirect(i18n, '/home', 'zh', { strategy: 'as-needed' }), '/zh/home')
 })
 
+test('as-needed strategy strips a default prefix back to the bare path', () => {
+  const asNeeded = { strategy: 'as-needed' }
+  assert.equal(planLocaleRedirect(i18n, '/en/home', 'zh', asNeeded), '/home')
+  assert.equal(planLocaleRedirect(i18n, '/en', 'zh', asNeeded), '/')
+  assert.equal(planLocaleRedirect(i18n, '/zh/home', 'en', asNeeded), null)
+  assert.equal(planLocaleRedirect(i18n, '/en/en/home', 'zh', asNeeded), '/home')
+  assert.equal(
+    planLocaleRedirect(i18n, '/en', 'zh', { strategy: 'as-needed', landingPath: '/dashboard' }),
+    '/dashboard'
+  )
+  assert.equal(switchLocalePath(i18n, '/zh/settings', 'en', asNeeded), '/settings')
+  assert.equal(switchLocalePath(i18n, '/', 'en', asNeeded), '/')
+  assert.equal(switchLocalePath(i18n, '/zh/settings', 'zh', asNeeded), '/zh/settings')
+})
+
 test('stripLocale recovers the locale and the bare route', () => {
   assert.deepEqual(stripLocale(i18n, '/zh/home/a'), { locale: 'zh', path: '/home/a' })
   assert.deepEqual(stripLocale(i18n, '/en'), { locale: 'en', path: '/' })
@@ -193,13 +223,13 @@ test('redirect respects the trailingSlash policy', () => {
   assert.equal(planLocaleRedirect(i18n, '/', 'zh', { trailingSlash: 'always' }), '/zh/')
 })
 
-// --- migration aliases -------------------------------------------------
+// --- core entry -------------------------------------------------
 
-test('aliases match their canonical functions', async () => {
+test('dictionary helpers are reachable from the core entry', async () => {
   const core = await import('../dist/esm/core.js')
-  assert.equal(core.interpolate('Hi {n}', { n: 1 }), 'Hi 1')
-  assert.deepEqual(core.getNestedValue({ a: { b: 'x' } }, 'a.b'), 'x')
-  assert.deepEqual(core.deepCompareKeys({ a: 'x' }, {}), ['a'])
+  assert.equal(core.formatMessage('Hi {n}', { n: 1 }), 'Hi 1')
+  assert.deepEqual(core.resolveNode({ a: { b: 'x' } }, 'a.b'), 'x')
+  assert.deepEqual(core.missingKeysIn({ a: 'x' }, {}), ['a'])
   assert.deepEqual(core.flattenKeys({ a: 'x', n: { b: 'y' } }), ['a', 'n.b'])
   assert.equal(core.isRTL('ar-EG'), true)
   assert.equal(core.isRTL('en'), false)
@@ -338,6 +368,35 @@ test('getMetadataBase returns undefined without a domain', async () => {
   assert.equal(getMetadataBase(base)?.href, 'https://example.com/')
   assert.equal(getMetadataBase(''), undefined)
   assert.equal(getMetadataBase(undefined), undefined)
+})
+
+test('getMetadataBase tolerates a bare domain and degrades on garbage', async () => {
+  const { getMetadataBase } = await import('../dist/esm/seo.js')
+  assert.equal(getMetadataBase('example.com')?.href, 'https://example.com/')
+  assert.equal(getMetadataBase('http://example.com/x')?.href, 'http://example.com/x')
+  assert.equal(getMetadataBase('not a url !!!'), undefined)
+})
+
+test('serializeLocaleCookie shares one shape with the client writer', () => {
+  assert.equal(
+    serializeLocaleCookie('zh'),
+    'NEXT_LOCALE=zh; path=/; max-age=31536000; samesite=lax'
+  )
+  assert.equal(
+    serializeLocaleCookie('zh-CN', { name: 'lang', secure: true }),
+    'lang=zh-CN; path=/; max-age=31536000; samesite=lax; secure'
+  )
+})
+
+test('a scheme-relative image stays absolute', () => {
+  const meta = buildPageMetadata(i18n, {
+    locale: 'en',
+    path: '/home',
+    baseUrl: base,
+    image: { url: '//cdn.example.com/og.png' },
+  })
+  assert.equal(meta.openGraph.images[0].url, '//cdn.example.com/og.png')
+  assert.equal(meta.twitter.images[0], '//cdn.example.com/og.png')
 })
 
 // --- landingPath -------------------------------------------------------
@@ -483,4 +542,320 @@ test('withTrailingSlash only appends when asked', () => {
   assert.equal(withTrailingSlash('/a', 'always'), '/a/')
   assert.equal(withTrailingSlash('/a/', 'always'), '/a/', 'already has one')
   assert.equal(withTrailingSlash('/', 'always'), '/')
+})
+
+// --- domain routing -------------------------------------------------------
+// One host per language: `en.example.com` serves English at bare paths.
+// Unknown hosts (localhost, preview deploys) fall through to path routing.
+
+const domains = [
+  { domain: 'en.example.com', defaultLocale: 'en' },
+  { domain: 'zh.example.com', defaultLocale: 'zh', locales: ['zh', 'ja'] },
+]
+// `ja` has no host here, so it falls back to origin-prefixed URLs.
+const bareDomains = [
+  { domain: 'en.example.com', defaultLocale: 'en' },
+  { domain: 'zh.example.com', defaultLocale: 'zh' },
+]
+
+test('normalizeHost lowercases and strips the port', () => {
+  assert.equal(normalizeHost('EN.example.com:3000'), 'en.example.com')
+  assert.equal(normalizeHost('  zh.example.com  '), 'zh.example.com')
+  assert.equal(normalizeHost('[::1]:3000'), '[::1]')
+})
+
+test('schemeOf accepts the protocol in any spelling', () => {
+  assert.equal(schemeOf(), 'https')
+  assert.equal(schemeOf('https://'), 'https')
+  assert.equal(schemeOf('http:'), 'http')
+  assert.equal(schemeOf('http'), 'http')
+})
+
+test('localeFromHost and hostForLocale resolve the map both ways', () => {
+  assert.equal(localeFromHost('en.example.com', domains), 'en')
+  assert.equal(localeFromHost('EN.EXAMPLE.COM:443', domains), 'en')
+  assert.equal(localeFromHost('localhost:3000', domains), null)
+  assert.equal(localeFromHost(null, domains), null)
+  assert.equal(hostForLocale('en', domains), 'en.example.com')
+  assert.equal(hostForLocale('ja', domains), 'zh.example.com')
+  assert.equal(hostForLocale('ja', bareDomains), null)
+})
+
+test('planDomainRedirect sends a cross-host visitor home, and only them', () => {
+  assert.equal(
+    planDomainRedirect(i18n, 'en.example.com', '/home', 'zh', { domains }),
+    'https://zh.example.com/home'
+  )
+  assert.equal(
+    planDomainRedirect(i18n, 'en.example.com', '/home', 'en', { domains }),
+    null,
+    'already home'
+  )
+  assert.equal(
+    planDomainRedirect(i18n, 'zh.example.com', '/home', 'ja', { domains }),
+    null,
+    'a subset locale is served on this host'
+  )
+  assert.equal(
+    planDomainRedirect(i18n, 'localhost:3000', '/home', 'zh', { domains }),
+    null,
+    'unknown hosts fall through to path routing'
+  )
+  assert.equal(
+    planDomainRedirect(i18n, 'en.example.com', '/home', 'en', { domains, preference: 'zh' }),
+    'https://zh.example.com/home',
+    'the stored preference wins over Accept-Language'
+  )
+  assert.equal(
+    planDomainRedirect(i18n, 'en.example.com', '/home', 'zh', { domains, protocol: 'http' }),
+    'http://zh.example.com/home'
+  )
+})
+
+test('switchDomainUrl crosses hosts for a language picker', () => {
+  assert.equal(
+    switchDomainUrl(i18n, 'en.example.com', '/home', 'zh', { domains: bareDomains }),
+    'https://zh.example.com/zh/home'
+  )
+  assert.equal(
+    switchDomainUrl(i18n, 'zh.example.com', '/home', 'zh', { domains: bareDomains }),
+    '/zh/home',
+    'already on the right host: a same-host path'
+  )
+  assert.equal(
+    switchDomainUrl(i18n, 'en.example.com', '/home', 'ja', { domains: bareDomains }),
+    '/ja/home',
+    'no domain serves ja: a same-host path'
+  )
+})
+
+test('generateAlternates puts domain locales on their own host', () => {
+  const alternates = generateAlternates(i18n, '/home', {
+    baseUrl: base,
+    locale: 'zh',
+    domains: bareDomains,
+  })
+  assert.equal(alternates.canonical, 'https://zh.example.com/home')
+  assert.deepEqual(alternates.languages, {
+    en: 'https://en.example.com/home',
+    zh: 'https://zh.example.com/home',
+    ja: 'https://example.com/ja/home',
+    'x-default': 'https://en.example.com/home',
+  })
+  assert.equal(
+    generateAlternates(i18n, '/', { baseUrl: base, domains: bareDomains }).canonical,
+    'https://en.example.com/'
+  )
+})
+
+test('generateSitemap lists domain URLs per locale', () => {
+  const entries = generateSitemap(i18n, [{ path: '/home' }], {
+    baseUrl: base,
+    domains: bareDomains,
+  })
+  assert.equal(entries[0].url, 'https://en.example.com/home')
+  assert.equal(entries[1].url, 'https://zh.example.com/home')
+  assert.equal(entries[2].url, 'https://example.com/ja/home')
+  assert.equal(entries[0].alternates.languages['x-default'], 'https://en.example.com/home')
+})
+
+test('buildPageMetadata og:url is the canonical URL, on its own host', () => {
+  const page = buildPageMetadata(i18n, {
+    locale: 'zh',
+    path: '/home',
+    baseUrl: base,
+    domains: bareDomains,
+  })
+  assert.equal(page.openGraph.url, 'https://zh.example.com/home')
+  assert.equal(page.openGraph.url, page.alternates.canonical)
+})
+
+test('createSeo forwards domain routing to alternates and sitemap', async () => {
+  const { createSeo } = await import('../dist/esm/seo.js')
+  const seo = createSeo(i18n)
+  assert.equal(
+    seo.generateAlternates('/home', base, { locale: 'zh', domains: bareDomains }).canonical,
+    'https://zh.example.com/home'
+  )
+  assert.equal(
+    seo.generateSitemap([{ path: '/home' }], base, undefined, undefined, bareDomains)[1].url,
+    'https://zh.example.com/home'
+  )
+})
+
+test('generateAlternates serves the default locale bare under as-needed', () => {
+  const alternates = generateAlternates(i18n, '/home', {
+    baseUrl: base,
+    locale: 'en',
+    strategy: 'as-needed',
+  })
+  assert.equal(alternates.canonical, 'https://example.com/home')
+  assert.deepEqual(alternates.languages, {
+    en: 'https://example.com/home',
+    zh: 'https://example.com/zh/home',
+    ja: 'https://example.com/ja/home',
+    'x-default': 'https://example.com/home',
+  })
+  assert.equal(
+    generateAlternates(i18n, '/', { baseUrl: base, strategy: 'as-needed' }).canonical,
+    'https://example.com/'
+  )
+})
+
+test('generateSitemap lists bare default URLs under as-needed', () => {
+  const entries = generateSitemap(i18n, [{ path: '/home' }], {
+    baseUrl: base,
+    strategy: 'as-needed',
+  })
+  assert.equal(entries[0].url, 'https://example.com/home')
+  assert.equal(entries[1].url, 'https://example.com/zh/home')
+  assert.equal(entries[0].alternates.languages['x-default'], 'https://example.com/home')
+})
+
+test('buildPageMetadata follows as-needed and drops the large card without an image', () => {
+  const page = buildPageMetadata(i18n, {
+    locale: 'en',
+    path: '/home',
+    baseUrl: base,
+    strategy: 'as-needed',
+  })
+  assert.equal(page.alternates.canonical, 'https://example.com/home')
+  assert.equal(page.openGraph.url, 'https://example.com/home')
+  assert.equal(page.twitter.card, 'summary')
+
+  const withImage = buildPageMetadata(i18n, {
+    locale: 'en',
+    path: '/home',
+    baseUrl: base,
+    image: { url: '/og.png' },
+  })
+  assert.equal(withImage.twitter.card, 'summary_large_image')
+})
+
+test('a relative image without a slash still resolves; data: passes through', () => {
+  const bare = buildPageMetadata(i18n, {
+    locale: 'en',
+    path: '/home',
+    baseUrl: base,
+    image: { url: 'og.png' },
+  })
+  assert.equal(bare.openGraph.images[0].url, 'https://example.com/og.png')
+
+  const data = buildPageMetadata(i18n, {
+    locale: 'en',
+    path: '/home',
+    baseUrl: base,
+    image: { url: 'data:image/png;base64,xx' },
+  })
+  assert.equal(data.openGraph.images[0].url, 'data:image/png;base64,xx')
+})
+
+test('serializeLocaleCookie shares the choice across subdomains when asked', () => {
+  assert.equal(
+    serializeLocaleCookie('zh', { domain: '.example.com' }),
+    'NEXT_LOCALE=zh; path=/; max-age=31536000; samesite=lax; domain=.example.com'
+  )
+  assert.ok(!serializeLocaleCookie('zh').includes('domain'))
+})
+
+test('createSeo forwards the as-needed strategy', async () => {
+  const { createSeo } = await import('../dist/esm/seo.js')
+  const seo = createSeo(i18n)
+  assert.equal(
+    seo.generateAlternates('/home', base, { strategy: 'as-needed' }).canonical,
+    'https://example.com/home'
+  )
+  assert.equal(
+    seo.generateSitemap([{ path: '/home' }], base, undefined, undefined, undefined, undefined, 'as-needed')[0].url,
+    'https://example.com/home'
+  )
+})
+
+test('generateBreadcrumbJsonLd numbers crumbs from 1 and resolves urls', () => {
+  const trail = generateBreadcrumbJsonLd(
+    [
+      { name: 'Docs', item: '/en/docs' },
+      { name: 'Routing', item: 'https://cdn.example.com/r' },
+      { name: 'Current' },
+    ],
+    { baseUrl: base }
+  )
+  assert.equal(trail['@type'], 'BreadcrumbList')
+  assert.deepEqual(trail.itemListElement, [
+    { '@type': 'ListItem', position: 1, name: 'Docs', item: 'https://example.com/en/docs' },
+    { '@type': 'ListItem', position: 2, name: 'Routing', item: 'https://cdn.example.com/r' },
+    { '@type': 'ListItem', position: 3, name: 'Current' },
+  ])
+})
+
+test('splitSitemapRoutes counts entries, not routes', () => {
+  const routes = [{ path: '/a' }, { path: '/b' }, { path: '/c' }, { path: '/d' }, { path: '/e' }]
+  // 3 locales: 6 urls a file means 2 routes a chunk.
+  assert.deepEqual(splitSitemapRoutes(i18n, routes, 6), [
+    [routes[0], routes[1]],
+    [routes[2], routes[3]],
+    [routes[4]],
+  ])
+  assert.deepEqual(splitSitemapRoutes(i18n, routes), [routes], 'one file by default')
+  assert.deepEqual(splitSitemapRoutes(i18n, []), [])
+})
+
+test('serializeSitemap emits loc, lastmod, hreflang and images', () => {
+  const xml = serializeSitemap(
+    generateSitemap(
+      i18n,
+      [
+        {
+          path: '/home?a=1&b=2',
+          lastModified: new Date('2024-01-15T00:00:00Z'),
+          images: ['/og.png'],
+        },
+      ],
+      { baseUrl: base }
+    )
+  )
+  assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?><urlset'))
+  assert.ok(xml.includes('<loc>https://example.com/en/home?a=1&amp;b=2</loc>'))
+  assert.ok(xml.includes('<lastmod>2024-01-15T00:00:00.000Z</lastmod>'))
+  assert.ok(
+    xml.includes(
+      '<xhtml:link rel="alternate" hreflang="zh" href="https://example.com/zh/home?a=1&amp;b=2"/>'
+    )
+  )
+  assert.ok(
+    xml.includes('<image:image><image:loc>https://example.com/og.png</image:loc></image:image>')
+  )
+  assert.ok(xml.includes('xmlns:image='))
+})
+
+test('serializeSitemapIndex lists sitemap files', () => {
+  assert.equal(
+    serializeSitemapIndex([
+      { url: 'https://example.com/sitemap/0.xml', lastModified: '2024-01-15' },
+      { url: 'https://example.com/sitemap/1.xml' },
+    ]),
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+      '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+      '<sitemap><loc>https://example.com/sitemap/0.xml</loc><lastmod>2024-01-15</lastmod></sitemap>' +
+      '<sitemap><loc>https://example.com/sitemap/1.xml</loc></sitemap>' +
+      '</sitemapindex>'
+  )
+})
+
+test('generateSitemap resolves relative images against the origin', () => {
+  const entries = generateSitemap(
+    i18n,
+    [{ path: '/home', images: ['og.png', 'https://cdn.example.com/x.png'] }],
+    { baseUrl: base }
+  )
+  assert.deepEqual(entries[0].images, [
+    'https://example.com/og.png',
+    'https://cdn.example.com/x.png',
+  ])
+})
+
+test('createSeo binds splitSitemapRoutes', async () => {
+  const { createSeo } = await import('../dist/esm/seo.js')
+  const routes = [{ path: '/a' }, { path: '/b' }, { path: '/c' }]
+  assert.equal(createSeo(i18n).splitSitemapRoutes(routes, 6).length, 2)
 })

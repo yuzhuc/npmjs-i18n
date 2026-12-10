@@ -1,4 +1,4 @@
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -22,3 +22,6 @@ if (!source.includes(directive)) {
 }
 const withoutDirective = source.replace(directive, '').trimStart()
 writeFileSync(file, `${directive}\n${withoutDirective}`)
+
+// The published bin must be executable; tsc emits it without the bit.
+chmodSync(join(root, 'dist/esm/cli.js'), 0o755)

@@ -14,7 +14,7 @@ import {
   formatTime,
   formatRelativeDate,
 } from '../dist/esm/format.js'
-import { generateAlternates, getBaseUrl, getOgLocale, getOgLocaleAlternates } from '../dist/esm/seo.js'
+import { generateAlternates, generateRobots, getBaseUrl, getOgLocale, getOgLocaleAlternates, serializeRobots } from '../dist/esm/seo.js'
 
 const i18n = defineI18n({
   locales: ['en', 'zh', 'ja'],
@@ -155,4 +155,29 @@ test('createFormatter binds localeName and duration', () => {
   const fmt = createFormatter('en')
   assert.equal(fmt.localeName('zh'), 'Chinese')
   assert.match(fmt.duration({ minutes: 5 }), /5/)
+})
+
+test('a locale with script and region converts to an OG tag', () => {
+  const scripted = defineI18n({
+    locales: ['en', 'zh-Hant-TW'],
+    defaultLocale: 'en',
+    messages: { en: {}, 'zh-Hant-TW': {} },
+  })
+  assert.equal(getOgLocale(scripted, 'zh-Hant-TW'), 'zh_TW')
+})
+test('serializeRobots emits robots.txt text', () => {
+  assert.equal(
+    serializeRobots(generateRobots({ baseUrl: 'https://example.com' })),
+    'User-agent: *\nAllow: /\nSitemap: https://example.com/sitemap.xml\n'
+  )
+  assert.equal(
+    serializeRobots({
+      rules: [
+        { userAgent: 'a', disallow: ['/x', '/y'], crawlDelay: 5 },
+        { userAgent: 'b', allow: '/' },
+      ],
+      host: 'example.com',
+    }),
+    'User-agent: a\nDisallow: /x\nDisallow: /y\nCrawl-delay: 5\n\nUser-agent: b\nAllow: /\nHost: example.com\n'
+  )
 })

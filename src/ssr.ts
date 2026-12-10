@@ -46,21 +46,11 @@ export function createI18nRuntime<
     return getScope().locale
   }
 
-  // The scope's dictionary never changes, so a translator can be built once
-  // per (locale, namespace) instead of on every `t()` call.
-  const translators = new Map<string, unknown>()
 
   function getTranslations<NS extends NamespaceOf<M[D]> | undefined = undefined>(
     namespace?: NS
   ): TranslatorFor<M[D], NS> {
-    const locale = getLocale()
-    const key = `${locale}|${namespace ?? ''}`
-    let translator = translators.get(key)
-    if (translator === undefined) {
-      translator = i18n.createTranslator(locale, namespace)
-      translators.set(key, translator)
-    }
-    return translator as TranslatorFor<M[D], NS>
+    return i18n.createTranslator(getLocale(), namespace)
   }
 
   function t(

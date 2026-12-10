@@ -106,3 +106,24 @@ test('timeZone pins date formatting for server and client', () => {
   assert.equal(en('{d, date, short}', { d: instant }, { timeZone: 'UTC' }), '1/15/24')
   assert.equal(en('{d, date, short}', { d: instant }, { timeZone: 'Asia/Shanghai' }), '1/16/24')
 })
+
+test('exact branches accept decimals and negatives', () => {
+  assert.equal(
+    renderMessage('{n, plural, =1.5 {one and a half} other {#}}', { n: 1.5 }, undefined, 'en'),
+    'one and a half'
+  )
+  assert.equal(
+    renderMessage('{n, plural, =-1 {minus one} other {#}}', { n: -1 }, undefined, 'en'),
+    'minus one'
+  )
+})
+
+test('an invalid date degrades to raw text instead of throwing', () => {
+  assert.equal(en('{d, date, short}', { d: 'garbage' }), '{d, date, short}')
+  assert.equal(en('{d, date, short}', { d: new Date(NaN) }), '{d, date, short}')
+})
+
+test('{d, date, relative} renders like formatDate', () => {
+  const threeDaysAgo = new Date(Date.now() - 3 * 864e5)
+  assert.equal(en('{d, date, relative}', { d: threeDaysAgo }), '3 days ago')
+})

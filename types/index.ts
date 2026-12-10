@@ -1,7 +1,23 @@
-import { defineI18n } from '../dist/esm/core.js'
+import {
+  createLocaleLoader,
+  createLocaleSwitch,
+  defineI18n,
+  defineLazyI18n,
+} from '../dist/esm/core.js'
 import { getI18n } from '../dist/esm/next.js'
 import { createIsrPlan, createSsgPlan } from '../dist/esm/render.js'
-import { useDictionary, useTranslations } from '../dist/esm/react.js'
+import {
+  useDictionary,
+  useLazyLocale,
+  useTrans,
+  useTranslations,
+  useTranslator,
+} from '../dist/esm/react.js'
+import {
+  hostForLocale,
+  switchDomainUrl,
+  type LocaleDomain,
+} from '../dist/esm/routing.js'
 
 const i18n = defineI18n({
   locales: ['en', 'zh'] as const,
@@ -158,3 +174,94 @@ void isrDynamic
 const fromPlan = ssgPlan.params[0]
 const localeFromPlan: string = fromPlan.locale
 void localeFromPlan
+
+// --- typed useTranslator / useTrans ----------------------------------------
+
+useTranslator(i18n, 'home').t('heading')
+// @ts-expect-error - scoped translator rejects root keys
+useTranslator(i18n, 'home').t('home.heading')
+
+const scopedTrans = useTrans(i18n, 'home')
+scopedTrans('heading')
+// @ts-expect-error - scoped trans rejects root keys
+scopedTrans('home.heading')
+useTrans(i18n)('common.title')
+// --- lazy dictionaries ---------------------------------------------------
+// Only the default dictionary ships; the rest load through 'registerMessages'.
+// Key types still come from the default dictionary, exactly like 'defineI18n'.
+
+const lazy = defineLazyI18n({
+  locales: ['en', 'zh'] as const,
+  defaultLocale: 'en',
+  messages: {
+    en: {
+      common: { title: 'Hello', greeting: 'Hi {name}' },
+    },
+  },
+  onMissing: (info) => {
+    const locale: string = info.locale
+    const key: string = info.key
+    void locale
+    void key
+  },
+})
+
+const lazyT = lazy.createTranslator('en')
+lazyT('common.title')
+lazyT('common.greeting', { name: 'Ada' })
+// @ts-expect-error - a typo in the key must not type-check
+lazyT('common.titel')
+// @ts-expect-error - only declared locales are accepted
+lazy.createTranslator('fr')
+
+lazy.isLoaded('zh')
+lazy.registerMessages('zh', { common: { title: 'ZH title', greeting: 'ZH hi {name}' } })
+
+// 'const L' infers literal locales even without 'as const'.
+const inferred = defineLazyI18n({
+  locales: ['en', 'zh'],
+  defaultLocale: 'en',
+  messages: { en: { a: 'A' } },
+})
+const inferredLocale: 'en' | 'zh' = inferred.locales[1]
+void inferredLocale
+// @ts-expect-error - inference keeps the locale union narrow
+inferred.createTranslator('fr')
+// --- empty dictionaries --------------------------------------------------
+// `yuc-i18n init` scaffolds empty dictionaries; `t()` stays usable (loosely
+// typed) until the first keys land, instead of collapsing to `never`.
+
+const empty = defineI18n({
+  locales: ['en', 'zh'] as const,
+  defaultLocale: 'en',
+  messages: { en: {}, zh: {} },
+  onMissing: () => {},
+})
+const emptyT = empty.createTranslator('en')
+emptyT('anything')
+emptyT('anything', { whatever: 1 })
+const emptyScoped = empty.createTranslator('en', 'ns')
+emptyScoped('anything')
+
+// --- lazy loading helpers --------------------------------------------------
+
+const loadLocale = createLocaleLoader(lazy, async () => ({ default: { common: { title: 'T' } } }))
+const localeSwitch = createLocaleSwitch({ initialLocale: 'en' as const, loadLocale })
+localeSwitch.switchLocale('zh')
+// @ts-expect-error - only declared locales switch
+localeSwitch.switchLocale('fr')
+
+const lazyState = useLazyLocale(localeSwitch)
+const lazyLocale: 'en' | 'zh' = lazyState.locale
+void lazyLocale
+
+// --- domain routing --------------------------------------------------------
+
+const hostDomains: readonly LocaleDomain<'en' | 'zh'>[] = [
+  { domain: 'en.example.com', defaultLocale: 'en' },
+  { domain: 'zh.example.com', defaultLocale: 'zh' },
+]
+hostForLocale('zh', hostDomains)
+switchDomainUrl(i18n, 'en.example.com', '/home', 'zh', { domains: hostDomains })
+// @ts-expect-error - 'fr' was never declared
+switchDomainUrl(i18n, 'en.example.com', '/home', 'fr', { domains: hostDomains })

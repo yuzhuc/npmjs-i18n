@@ -1,0 +1,48 @@
+# Changelog
+
+## 0.2.0（未发布）
+
+- SEO：`serializeRobots` 把 `generateRobots` 的对象序列化成 robots.txt 文本（Nuxt 从 `server/routes/robots.txt.ts` 直接 serve）
+- 兜底：`t()` 新增 `defaultValue` 选项，key 在所有字典都缺失时渲染默认值（带插值），`onMissing` 照常触发
+- CLI：`--version` / `-V` 打印版本号；`sync --write` 保留原文件的缩进风格（不再强制 2 空格）
+- CLI：`yuc-i18n keys` 扫描 `--source` 里的 `t()` 引用，报告字典缺的 key（exit 1）与无人引用的 key（只警告）；单文件单 namespace 启发式还原相对 key，动态 key 与自定义函数名跳过不猜
+- 改名：`@yuzhuc/i18n/trans` 改为 `@yuzhuc/i18n/react-trans`（该入口依赖 React，旧名易被 Vue 项目误引；仍无 `'use client'`，Server Component 照旧零 JS）
+- 安全：`parseAcceptLanguage` 只取前 64 个偏好（超长 header 不再每请求全量排序）
+- CLI：`yuc-i18n sync` 用默认语言回填缺失键（默认预览，`--write` 写盘，只增不改）；`yuc-i18n pseudo` 生成 `qps-ploc` 伪语言文件做截图验收；`check` 每行末尾附翻译完成度
+- 校验：`defineI18n` 与 `defineLazyI18n` 启动时校验字典形状（非字符串树直接抛错，与 `registerMessages` 文案一致）；新增 seeded fuzz 测试（renderMessage 1 万条 + parseRich + pseudoLocalize 永不抛错）
+- 缺 key 上报：`defineI18n` 与懒加载实例新增 `onMissing({ locale, key })`（每个 key 在每个 `t()` 上只报一次，`key` 为完整点路径）；React `I18nProvider` 透传 `onMissing`
+- 伪本地化：新增 `pseudoLocalize`（重音字母 + 约 33% 补长；占位符、ICU 分支与引文结构不变，可直接渲染验证），附 12 个测试
+- 构建：移除 `build:protected` 压缩流程与 `esbuild` 依赖；压缩只保留三份 tsconfig 的 `removeComments`（去注释、排版仍可读）
+- 安全：`Trans` 组件映射与占位符解析只读自有属性（`<constructor>` / `{toString}` 退化为原文）；新增 SECURITY.md
+- 类型：空字典 `KeysOf` 回退为 `string`，`init` 脚手架的 `t()` 在首批 key 落地前保持可用（宽松类型）
+- 懒加载：`defineLazyI18n`（`locales` 声明全部语言，缺省字典即懒加载）+ `registerMessages` / `isLoaded`；未加载读取 fail-fast，开发期报缺键与占位符漂移
+- CLI：`yuc-i18n init` 脚手架 + `yuc-i18n check` 字典校验（缺键/多余键/占位符漂移，CI 非零退出）
+- Nuxt：h3 v2 事件支持（`event.req`、绝对 URL、无 Node 响应时返回标准 `Response`）
+- 路由：`as-needed` 策略补完（默认语言无前缀：未加前缀的放行 + 默认前缀摘除 + 语言切换链接）
+- Vue：路由守卫保留 query/hash；`setLocale` 默认写 cookie（`persist` 可关）；`detect` 从 cookie/浏览器语言启动
+- CSR：`createLocaleStore` 加 `detect` 选项
+- React：`useTrans` / `useTranslator` 在命名空间下 key 类型与运行时对齐
+- ICU：`=1.5` 小数与负数精确分支；模板缓存加界
+- 包元信息：LICENSE（MIT）、repository/keywords/engines 等；`engines: node >= 18`
+- 依赖：React 19.3、Vue 3.5、TypeScript 7、`@types/node` 26
+- 体积预算测试（500KB）、bench 基线、PR 自动跑测试
+- 异步切换：`createLocaleLoader`（并发复用、失败可重试）+ `createLocaleSwitch`（latest-wins，加载完才翻语言）+ React/Vue 同名 `useLazyLocale`
+- 域名路由：middleware 传 `domains` 即一语一域名（跨域先跳、未知 host 回落路径路由）；SEO 同传 `domains`（有域名的出绝对地址）；`localeFromHost` / `hostForLocale` / `planDomainRedirect` / `switchDomainUrl`
+- Nuxt 插件：locale 优先级为显式 > URL 前缀 > 请求（cookie/Accept-Language）/浏览器；默认接管 app router 守卫，客户端导航保持语言同步（`router: false` 可关）
+- middleware：协商出的语言默认写回 cookie（`setCookie` 可关，只在协商跳转时写，修复跳转不碰）；`Vary: Accept-Language, Cookie` + `Cache-Control: no-store`
+- `getMetadataBase` 容错：裸域名补 `https://`，非法值回 `undefined` 不再抛错
+- Trans：React 版支持字符串标签（`{ b: 'strong' }`，与 Vue 版对齐）；文档注明 render 函数内勿用 hooks
+- ICU：非法日期值降级为原文不再抛错；`{d, date, relative}` 走相对时间（与 `formatDate` 一致）
+- 缓存：translator 模板缓存加 2000 上限（动态 key 不再常驻内存）
+- SSG：预渲染计划支持 `strategy: 'as-needed'`（默认语言出裸路径）
+- 瘦身：`checkMessages` 两份实现合并为一；Provider 省略 messages 时不再每渲染发新 context 值
+- SEO：`generateAlternates` / `generateSitemap` / `buildPageMetadata` 支持 `strategy: as-needed`（默认语言出裸 canonical/hreflang/sitemap URL）
+- SEO：相对图片路径缺斜杠时补齐，`data:` 直接通过；三段式 locale 的 OG 标签取最后一段（`zh-Hant-TW` -> `zh_TW`）
+- SEO：无图时 twitter 卡降为 `summary`；无 siteName 时不输出空名 WebSite 节点
+- cookie：`LocaleCookieOptions` 加 `domain`（子域名共享偏好）；SEO 选项统一继承 `DomainSeoOptions`
+- CI：deploy-branch 跑全 typecheck，发布目录补 LICENSE/CHANGELOG；pseudo 复用 `PLURAL_FORM`（删重复正则与错误注释）
+- SEO：面包屑 JSON-LD（`generateBreadcrumbJsonLd`）；sitemap 按条数分片（`splitSitemapRoutes`）+ `urlset`/`sitemapindex` 序列化；条目 `images` 透传（相对路径补齐）
+
+## 0.1.0
+
+- 首个可用版本：`defineI18n`、ICU 子集、Next.js / React / Vue / Nuxt 绑定、路由协商、SEO、格式化。

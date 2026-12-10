@@ -34,6 +34,9 @@ const numberFormats = new Map<string, Intl.NumberFormat>()
 const relativeFormats = new Map<string, Intl.RelativeTimeFormat>()
 const listFormats = new Map<string, Intl.ListFormat>()
 
+// Locales can arrive from caller input: bound like every other such cache.
+const FORMAT_CACHE_LIMIT = 200
+
 function dateTimeFormat(
   locale: string,
   key: string,
@@ -43,6 +46,7 @@ function dateTimeFormat(
   let format = dateFormats.get(cacheKey)
   if (format === undefined) {
     format = new Intl.DateTimeFormat(locale, options)
+    if (dateFormats.size >= FORMAT_CACHE_LIMIT) dateFormats.clear()
     dateFormats.set(cacheKey, format)
   }
   return format
@@ -120,6 +124,7 @@ export function formatRelativeDate(
   let rtf = relativeFormats.get(locale)
   if (rtf === undefined) {
     rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+    if (relativeFormats.size >= FORMAT_CACHE_LIMIT) relativeFormats.clear()
     relativeFormats.set(locale, rtf)
   }
 
@@ -173,6 +178,7 @@ export function formatLocaleName(
     } catch {
       names = null
     }
+    if (displayNames.size >= FORMAT_CACHE_LIMIT) displayNames.clear()
     displayNames.set(key, names)
   }
   if (names === null) return code
@@ -211,6 +217,7 @@ export function formatDuration(duration: Duration, locale: string): string {
     } catch {
       formatter = null
     }
+    if (durationFormats.size >= FORMAT_CACHE_LIMIT) durationFormats.clear()
     durationFormats.set(locale, formatter)
   }
   if (formatter !== null) return formatter.format(duration)
@@ -238,6 +245,7 @@ export function formatList(
   let formatter = listFormats.get(key)
   if (formatter === undefined) {
     formatter = new Intl.ListFormat(locale, { style: 'long', type })
+    if (listFormats.size >= FORMAT_CACHE_LIMIT) listFormats.clear()
     listFormats.set(key, formatter)
   }
   return formatter.format(items)
@@ -258,10 +266,14 @@ export function formatNumber(
   options?: Intl.NumberFormatOptions
 ): string {
   const merged = { ...NUMBER_OPTIONS[format], ...options }
-  const key = `${locale}|${format}|${JSON.stringify(merged)}`
+  // The common call passes no options; stringifying the merged object on every
+  // call would allocate just to build a key that never varies.
+  const key =
+    options === undefined ? `${locale}|${format}` : `${locale}|${format}|${JSON.stringify(merged)}`
   let formatter = numberFormats.get(key)
   if (formatter === undefined) {
     formatter = new Intl.NumberFormat(locale, merged)
+    if (numberFormats.size >= FORMAT_CACHE_LIMIT) numberFormats.clear()
     numberFormats.set(key, formatter)
   }
   return formatter.format(value)

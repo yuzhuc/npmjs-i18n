@@ -1,4 +1,13 @@
 import type { I18n, MessagesByLocale } from './core.js'
+import {
+  hostForLocale,
+  schemeOf,
+  type LocaleDomain,
+  type RedirectOptions,
+  type TrailingSlash,
+} from './routing.js'
+
+export type { TrailingSlash }
 
 export type Alternates = {
   canonical: string
@@ -30,9 +39,6 @@ export function getBaseUrl(domain?: string | null): string {
   return value ? `https://${value.replace(/^https?:\/\//, '')}` : ''
 }
 
-/** Matches `trailingSlash` in the app's `next.config`. */
-export type TrailingSlash = 'never' | 'always'
-
 /**
  * Declared locale → `hreflang` tag, for sites whose URLs use bare languages but
  * whose markup should name a script or region (`zh` → `zh-Hans`). Locales not
@@ -46,6 +52,12 @@ export function normalizePath(path: string, trailingSlash: TrailingSlash = 'neve
   if (withSlash === '/') return withSlash
   if (trailingSlash === 'always') return withSlash.endsWith('/') ? withSlash : `${withSlash}/`
   return withSlash.replace(/\/+$/, '') || '/'
+}
+
+/** Absolute and `data:` URLs pass through; the rest resolve against the origin. */
+function resolveUrl(origin: string, url: string): string {
+  if (/^(https?:)?\/\//.test(url) || url.startsWith('data:')) return url
+  return `${origin}/${url.replace(/^\/+/, '')}`
 }
 
 /**
@@ -64,6 +76,50 @@ function localeUrl(
     return trailingSlash === 'always' ? `${origin}/${locale}/` : `${origin}/${locale}`
   }
   return `${origin}/${locale}${tail}`
+}
+
+/**
+ * How locale page URLs are built. Shared by every SEO helper so the shape
+ * stays identical everywhere.
+ */
+export type DomainSeoOptions<L extends string> = {
+  /** Host-to-locale map. Locales without one fall back to `baseUrl` prefixes. */
+  domains?: readonly LocaleDomain<L>[]
+  /** URL scheme for cross-host links. Defaults to `'https://'`. */
+  protocol?: string
+  /**
+   * `as-needed` serves the default locale without a prefix, so its canonical,
+   * hreflang and sitemap URLs are bare paths. Must match the middleware's
+   * strategy, or SEO advertises URLs that only redirect.
+   */
+  strategy?: RedirectOptions['strategy']
+}
+
+/**
+ * One locale's page URL: on its own host when domain-routed, otherwise a
+ * prefixed path under the origin. A domain serves its locale at bare paths,
+ * so no prefix is added there.
+ */
+function localePageUrl<L extends string>(
+  origin: string,
+  locale: L,
+  path: string,
+  options: {
+    trailingSlash?: TrailingSlash
+    domains?: readonly LocaleDomain<L>[]
+    protocol?: string
+    strategy?: RedirectOptions['strategy']
+    defaultLocale: L
+  }
+): string {
+  const host = options.domains === undefined ? null : hostForLocale(locale, options.domains)
+  if (host !== null) {
+    return `${schemeOf(options.protocol)}://${host}${normalizePath(path, options.trailingSlash)}`
+  }
+  if (options.strategy === 'as-needed' && locale === options.defaultLocale) {
+    return `${origin}${normalizePath(path, options.trailingSlash)}`
+  }
+  return localeUrl(origin, locale, path, options.trailingSlash)
 }
 
 /**
@@ -91,22 +147,25 @@ export function generateAlternates<L extends string, M extends MessagesByLocale<
     locale?: string
     trailingSlash?: TrailingSlash
     hreflangMap?: HreflangMap<L>
-  } = {}
+  } & DomainSeoOptions<L> = {}
 ): Alternates {
   const origin = (options.baseUrl ?? '').replace(/\/$/, '')
+  const page = (locale: L): string =>
+    localePageUrl(origin, locale, path, {
+      trailingSlash: options.trailingSlash,
+      domains: options.domains,
+      protocol: options.protocol,
+      strategy: options.strategy,
+      defaultLocale: i18n.defaultLocale,
+    })
   const languages: Record<string, string> = {}
   for (const locale of i18n.locales) {
-    languages[options.hreflangMap?.[locale] ?? locale] = localeUrl(
-      origin,
-      locale,
-      path,
-      options.trailingSlash
-    )
+    languages[options.hreflangMap?.[locale] ?? locale] = page(locale)
   }
 
   const current = options.locale === undefined ? i18n.defaultLocale : i18n.resolveLocale(options.locale)
-  const canonical = localeUrl(origin, current, path, options.trailingSlash)
-  const defaultUrl = localeUrl(origin, i18n.defaultLocale, path, options.trailingSlash)
+  const canonical = page(current)
+  const defaultUrl = page(i18n.defaultLocale)
 
   return { canonical, languages: { ...languages, 'x-default': defaultUrl } }
 }
@@ -117,6 +176,8 @@ export type SitemapEntry = {
   changeFrequency?: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never'
   priority?: number
   alternates?: { languages: Record<string, string> }
+  /** Page images, for image search. Absolute URLs; relative ones resolve against `baseUrl`. */
+  images?: string[]
 }
 
 export type SitemapRoute = {
@@ -125,6 +186,8 @@ export type SitemapRoute = {
   lastModified?: Date | string
   changeFrequency?: SitemapEntry['changeFrequency']
   priority?: number
+  /** Page images. Sitemap URLs must be absolute, so relative ones resolve against `baseUrl`. */
+  images?: string[]
 }
 
 /**
@@ -141,7 +204,11 @@ export type SitemapRoute = {
 export function generateSitemap<L extends string, M extends MessagesByLocale<L>, D extends L = L>(
   i18n: I18n<L, M, D>,
   routes: readonly SitemapRoute[],
-  options: { baseUrl?: string; trailingSlash?: TrailingSlash; hreflangMap?: HreflangMap<L> } = {}
+  options: {
+    baseUrl?: string
+    trailingSlash?: TrailingSlash
+    hreflangMap?: HreflangMap<L>
+  } & DomainSeoOptions<L> = {}
 ): SitemapEntry[] {
   const origin = (options.baseUrl ?? '').replace(/\/$/, '')
   const entries: SitemapEntry[] = []
@@ -150,7 +217,13 @@ export function generateSitemap<L extends string, M extends MessagesByLocale<L>,
 
   for (const route of routes) {
     const urls = i18n.locales.map((locale) =>
-      localeUrl(origin, locale, route.path, options.trailingSlash)
+      localePageUrl(origin, locale, route.path, {
+        trailingSlash: options.trailingSlash,
+        domains: options.domains,
+        protocol: options.protocol,
+        strategy: options.strategy,
+        defaultLocale: i18n.defaultLocale,
+      })
     )
     const languages = Object.fromEntries(
       i18n.locales.map((locale, index) => [tag(locale), urls[index]])
@@ -162,6 +235,9 @@ export function generateSitemap<L extends string, M extends MessagesByLocale<L>,
         ...(route.lastModified === undefined ? {} : { lastModified: route.lastModified }),
         ...(route.changeFrequency === undefined ? {} : { changeFrequency: route.changeFrequency }),
         ...(route.priority === undefined ? {} : { priority: route.priority }),
+        ...(route.images === undefined
+          ? {}
+          : { images: route.images.map((image) => resolveUrl(origin, image)) }),
         alternates: { languages: { ...languages, 'x-default': urls[defaultIndex] } },
       })
     })
@@ -170,12 +246,157 @@ export function generateSitemap<L extends string, M extends MessagesByLocale<L>,
   return entries
 }
 
+export type SitemapIndexEntry = {
+  /** Absolute URL of one sitemap file. */
+  url: string
+  lastModified?: Date | string
+}
+
+/**
+ * Splits routes into chunks that each fit one sitemap file. A route fans out
+ * to one entry per locale, so the budget is counted in entries, not routes.
+ * Defaults to 45,000: under the 50,000 protocol cap with headroom, so one
+ * added route cannot silently overflow a file.
+ *
+ * ```ts
+ * const chunks = splitSitemapRoutes(i18n, routes)
+ * const files = chunks.map((chunk) =>
+ *   serializeSitemap(generateSitemap(i18n, chunk, { baseUrl }))
+ * )
+ * ```
+ */
+export function splitSitemapRoutes<L extends string, M extends MessagesByLocale<L>, D extends L = L>(
+  i18n: I18n<L, M, D>,
+  routes: readonly SitemapRoute[],
+  maxUrls = 45000
+): SitemapRoute[][] {
+  const perRoute = Math.max(i18n.locales.length, 1)
+  const perChunk = Math.max(Math.floor(maxUrls / perRoute), 1)
+  const chunks: SitemapRoute[][] = []
+  for (let start = 0; start < routes.length; start += perChunk) {
+    chunks.push(routes.slice(start, start + perChunk))
+  }
+  return chunks
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function toLastmod(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : value
+}
+
+/**
+ * Serializes sitemap entries to a `urlset` document: hreflang alternates
+ * become `xhtml:link` elements, images gain their namespace. For runtimes
+ * without a sitemap convention (a Nuxt API route, a static export script) —
+ * Next.js serializes `generateSitemap` output itself.
+ */
+export function serializeSitemap(entries: readonly SitemapEntry[]): string {
+  const withImages = entries.some((entry) => entry.images !== undefined && entry.images.length > 0)
+  const urls = entries.map((entry) => {
+    const links = Object.entries(entry.alternates?.languages ?? {})
+      .map(
+        ([hreflang, href]) =>
+          `<xhtml:link rel="alternate" hreflang="${escapeXml(hreflang)}" href="${escapeXml(href)}"/>`
+      )
+      .join('')
+    const images = (entry.images ?? [])
+      .map((image) => `<image:image><image:loc>${escapeXml(image)}</image:loc></image:image>`)
+      .join('')
+    return (
+      `<url><loc>${escapeXml(entry.url)}</loc>` +
+      (entry.lastModified === undefined
+        ? ''
+        : `<lastmod>${escapeXml(toLastmod(entry.lastModified))}</lastmod>`) +
+      (entry.changeFrequency === undefined ? '' : `<changefreq>${entry.changeFrequency}</changefreq>`) +
+      (entry.priority === undefined ? '' : `<priority>${entry.priority}</priority>`) +
+      `${links}${images}</url>`
+    )
+  })
+  const imageNs = withImages ? ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"' : ''
+  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml"${imageNs}>${urls.join('')}</urlset>`
+}
+
+/**
+ * Serializes sitemap file locations to a `sitemapindex` document: the other
+ * half of a split sitemap, served wherever the index lives.
+ */
+export function serializeSitemapIndex(sitemaps: readonly SitemapIndexEntry[]): string {
+  const items = sitemaps.map(
+    (sitemap) =>
+      `<sitemap><loc>${escapeXml(sitemap.url)}</loc>` +
+      (sitemap.lastModified === undefined
+        ? ''
+        : `<lastmod>${escapeXml(toLastmod(sitemap.lastModified))}</lastmod>`) +
+      `</sitemap>`
+  )
+  return `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${items.join('')}</sitemapindex>`
+}
+
+export type BreadcrumbItem = {
+  /** Visible crumb text. */
+  name: string
+  /** Crumb URL, absolute when served. Relative ones resolve against `baseUrl`. */
+  item?: string
+}
+
+export type BreadcrumbJsonLd = {
+  '@context': 'https://schema.org'
+  '@type': 'BreadcrumbList'
+  itemListElement: Array<{
+    '@type': 'ListItem'
+    position: number
+    name: string
+    item?: string
+  }>
+}
+
+/**
+ * Breadcrumb structured data: search results show the trail instead of a bare
+ * URL. Feed it to `localeHead`'s `jsonLd`, or serialize it next to any other
+ * node — positions count from 1.
+ *
+ * ```ts
+ * localeHead(i18n, {
+ *   locale, path: '/docs/routing', baseUrl,
+ *   jsonLd: [generateBreadcrumbJsonLd([
+ *     { name: 'Docs', item: '/en/docs' },
+ *     { name: 'Routing' },
+ *   ], { baseUrl })],
+ * })
+ * ```
+ */
+export function generateBreadcrumbJsonLd(
+  items: readonly BreadcrumbItem[],
+  options: { baseUrl?: string } = {}
+): BreadcrumbJsonLd {
+  const origin = (options.baseUrl ?? '').replace(/\/$/, '')
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: items.map((entry, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: entry.name,
+      ...(entry.item === undefined ? {} : { item: resolveUrl(origin, entry.item) }),
+    })),
+  }
+}
+
 /** Open Graph wants `en_US`, not `en`; supply the mapping yourself. */
 export type OgLocaleMap<L extends string> = Partial<Record<L, string>>
 
 const toOgTag = (tag: string): string => {
-  const [language, region] = tag.split('-')
-  return region ? `${language}_${region.toUpperCase()}` : language
+  const parts = tag.split('-')
+  // The territory is the last subtag: `zh-Hant-TW` is `zh_TW`, not `zh_HANT`.
+  const region = parts.length > 1 ? parts[parts.length - 1] : ''
+  return region ? `${parts[0]}_${region.toUpperCase()}` : parts[0]
 }
 
 export function getOgLocale<L extends string, M extends MessagesByLocale<L>, D extends L = L>(
@@ -211,6 +432,10 @@ export type Robots = {
 }
 
 /** Robots that point at the locale-prefixed sitemap; crawling is otherwise unrestricted. */
+function ruleList(value: string | string[] | undefined): string[] {
+  return value === undefined ? [] : Array.isArray(value) ? value : [value]
+}
+
 export function generateRobots(
   options: { baseUrl?: string; rules?: RobotsRules | RobotsRules[]; host?: string } = {}
 ): Robots {
@@ -220,6 +445,33 @@ export function generateRobots(
     ...(baseUrl ? { sitemap: `${baseUrl}/sitemap.xml` } : {}),
     ...(options.host === undefined ? {} : { host: options.host }),
   }
+}
+
+/**
+ * Serializes `generateRobots` output to robots.txt text. Next.js takes the
+ * object directly (`app/robots.ts`); Nuxt serves the text:
+ *
+ * ```ts
+ * // server/routes/robots.txt.ts
+ * export default defineEventHandler((event) => {
+ *   setHeader(event, 'Content-Type', 'text/plain')
+ *   return serializeRobots(generateRobots({ baseUrl }))
+ * })
+ * ```
+ */
+export function serializeRobots(robots: Robots): string {
+  const groups = Array.isArray(robots.rules) ? robots.rules : [robots.rules]
+  const lines: string[] = []
+  for (const group of groups) {
+    if (lines.length > 0) lines.push('')
+    lines.push(`User-agent: ${group.userAgent}`)
+    for (const allow of ruleList(group.allow)) lines.push(`Allow: ${allow}`)
+    for (const disallow of ruleList(group.disallow)) lines.push(`Disallow: ${disallow}`)
+    if (group.crawlDelay !== undefined) lines.push(`Crawl-delay: ${group.crawlDelay}`)
+  }
+  if (robots.sitemap !== undefined) lines.push(`Sitemap: ${robots.sitemap}`)
+  if (robots.host !== undefined) lines.push(`Host: ${robots.host}`)
+  return lines.join('\n') + '\n'
 }
 
 
@@ -241,7 +493,7 @@ export type PageMetadataInput<L extends string> = {
   hreflangMap?: HreflangMap<L>
   /** Match `trailingSlash` in `next.config`. */
   trailingSlash?: TrailingSlash
-}
+} & DomainSeoOptions<L>
 
 /**
  * Assembles the `Metadata` a localised page needs, from strings the caller has
@@ -278,14 +530,14 @@ export function buildPageMetadata<L extends string, M extends MessagesByLocale<L
     locale: resolved,
     trailingSlash: input.trailingSlash,
     hreflangMap: input.hreflangMap,
+    domains: input.domains,
+    protocol: input.protocol,
+    strategy: input.strategy,
   })
-  const url = localeUrl(origin, resolved, input.path, input.trailingSlash)
-  const imageUrl =
-    input.image === undefined
-      ? undefined
-      : input.image.url.startsWith('http')
-        ? input.image.url
-        : `${origin}${input.image.url}`
+  // The canonical URL *is* the page URL, on its own host when domain-routed.
+  const url = alternates.canonical
+  // Absolute and scheme-relative URLs pass through; the rest resolve against the site origin.
+  const imageUrl = input.image === undefined ? undefined : resolveUrl(origin, input.image.url)
 
   const shared = {
     ...(input.title === undefined ? {} : { title: input.title }),
@@ -307,7 +559,8 @@ export function buildPageMetadata<L extends string, M extends MessagesByLocale<L
         : { images: [{ ...input.image!, url: imageUrl }] }),
     },
     twitter: {
-      card: 'summary_large_image',
+      // A large-image card without an image fails validation.
+      card: imageUrl === undefined ? 'summary' : 'summary_large_image',
       ...shared,
       ...(imageUrl === undefined ? {} : { images: [imageUrl] }),
     },
@@ -328,14 +581,31 @@ export function createSeo<L extends string, M extends MessagesByLocale<L>, D ext
     generateAlternates: (
       path: string,
       baseUrl?: string,
-      options: { locale?: string; trailingSlash?: TrailingSlash; hreflangMap?: HreflangMap<L> } = {}
+      options: {
+        locale?: string
+        trailingSlash?: TrailingSlash
+        hreflangMap?: HreflangMap<L>
+      } & DomainSeoOptions<L> = {}
     ) => generateAlternates(i18n, path, { ...options, baseUrl }),
     generateSitemap: (
       routes: readonly SitemapRoute[],
       baseUrl?: string,
       trailingSlash?: TrailingSlash,
-      hreflangMap?: HreflangMap<L>
-    ) => generateSitemap(i18n, routes, { baseUrl, trailingSlash, hreflangMap }),
+      hreflangMap?: HreflangMap<L>,
+      domains?: readonly LocaleDomain<L>[],
+      protocol?: string,
+      strategy?: RedirectOptions['strategy']
+    ) =>
+      generateSitemap(i18n, routes, {
+        baseUrl,
+        trailingSlash,
+        hreflangMap,
+        domains,
+        protocol,
+        strategy,
+      }),
+    splitSitemapRoutes: (routes: readonly SitemapRoute[], maxUrls?: number) =>
+      splitSitemapRoutes(i18n, routes, maxUrls),
     getOgLocale: (locale: string, map?: OgLocaleMap<L>) => getOgLocale(i18n, locale, map),
     getOgLocaleAlternates: (locale: string, map?: OgLocaleMap<L>) =>
       getOgLocaleAlternates(i18n, locale, map),
@@ -350,7 +620,15 @@ export function createSeo<L extends string, M extends MessagesByLocale<L>, D ext
  */
 export function getMetadataBase(baseUrl?: string | null): URL | undefined {
   const value = (baseUrl ?? '').trim()
-  return value ? new URL(value) : undefined
+  if (!value) return undefined
+  // A bare domain gets `https://`, like `getBaseUrl` does; garbage degrades
+  // to undefined instead of throwing inside `generateMetadata`.
+  const absolute = /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `https://${value}`
+  try {
+    return new URL(absolute)
+  } catch {
+    return undefined
+  }
 }
 
 export type WebsiteJsonLd = {
@@ -386,15 +664,10 @@ export function generateWebsiteJsonLd<L extends string, M extends MessagesByLoca
 /**
  * Serializes JSON-LD for a `<script type="application/ld+json">`. Without the
  * escaping a string containing `</script>` would close the tag early.
- *
- * The backslash is built from its char code: written as a literal escape in
- * this file it collapses to the character itself and the replace does nothing.
  */
-const BACKSLASH = String.fromCharCode(92)
-
 export function serializeJsonLd(data: unknown): string {
   return JSON.stringify(data)
-    .replace(/</g, `${BACKSLASH}u003c`)
-    .replace(/>/g, `${BACKSLASH}u003e`)
-    .replace(/&/g, `${BACKSLASH}u0026`)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
 }

@@ -1,4 +1,4 @@
-import type { MessageTree, Values } from './types.js'
+import type { MessageReport, MessageTree, PlaceholderMismatch, Values } from './types.js'
 import { stripQuoted } from './message.js'
 
 export const hasOwn = (target: object, key: string): boolean =>
@@ -21,8 +21,7 @@ function walkNode(messages: MessageTree, key: KeyPath): string | MessageTree | u
 
 /**
  * Looks a dotted key up and returns whatever sits there: a message string or a
- * namespace object. Aliased as `getNestedValue` for code migrating from a
- * hand-written i18n layer.
+ * namespace object.
  */
 export function resolveNode(
   messages: MessageTree,
@@ -30,8 +29,6 @@ export function resolveNode(
 ): string | MessageTree | undefined {
   return walkNode(messages, key)
 }
-
-export const getNestedValue = resolveNode
 
 /** Looks a message up by dotted key; undefined for namespaces and missing keys. */
 export function resolveMessage(messages: MessageTree, key: KeyPath): string | undefined {
@@ -42,7 +39,6 @@ export function resolveMessage(messages: MessageTree, key: KeyPath): string | un
 /**
  * Replaces `{name}` placeholders. Unknown placeholders are left untouched, so a
  * partially filled template still shows what is missing instead of blanking it.
- * Aliased as `interpolate` for code migrating from a hand-written layer.
  */
 export function formatMessage(template: string, values?: Values): string {
   if (!values) return template
@@ -50,8 +46,6 @@ export function formatMessage(template: string, values?: Values): string {
     hasOwn(values, name) ? String(values[name]) : raw
   )
 }
-
-export const interpolate = formatMessage
 
 /**
  * Dotted paths present in `reference` but unusable in `target` — either absent,
@@ -81,16 +75,19 @@ export function missingKeysIn(reference: MessageTree, target: MessageTree): stri
   return missing
 }
 
-export const deepCompareKeys = missingKeysIn
-
 /** Every dotted leaf path of a dictionary. */
 export function flattenKeys(messages: MessageTree, prefix = ''): string[] {
   const keys: string[] = []
   for (const key of Object.keys(messages)) {
     const full = prefix ? `${prefix}.${key}` : key
     const value = messages[key]
-    if (typeof value === 'string') keys.push(full)
-    else keys.push(...flattenKeys(value, full))
+    if (typeof value === 'string') {
+      keys.push(full)
+    } else {
+      // Pushed one by one, not spread: a wide subtree would overflow the
+      // argument list it spreads into.
+      for (const nested of flattenKeys(value, full)) keys.push(nested)
+    }
   }
   return keys
 }
@@ -139,4 +136,46 @@ export function placeholderMismatches(
 
   visit(reference, target, '')
   return result
+}
+
+/**
+ * True when `value` is a message dictionary: nested objects with string leaves.
+ * Rejects `null`, arrays, and anything with a non-string leaf.
+ */
+export function isMessageTree(value: unknown): value is MessageTree {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.values(value).every((entry) => typeof entry === 'string' || isMessageTree(entry))
+}
+
+/**
+ * Warns about missing/surplus keys and placeholder drift in development.
+ * Shared by the static and lazy instances so the two never drift apart.
+ */
+export function checkDictionaries(
+  locales: readonly string[],
+  defaultLocale: string,
+  messageReport: (locale: string) => MessageReport,
+  placeholderReport: (locale: string) => PlaceholderMismatch[],
+  isLoaded: (locale: string) => boolean = () => true
+): void {
+  if (typeof process === 'undefined' || process.env.NODE_ENV !== 'development') return
+  for (const locale of locales) {
+    // The default locale is the reference; unloaded locales have nothing to
+    // report yet, and reading them would throw.
+    if (locale === defaultLocale || !isLoaded(locale)) continue
+    const { missing, surplus } = messageReport(locale)
+    if (missing.length > 0) {
+      console.warn(`[i18n] Missing keys in "${locale}": ${missing.join(', ')}`)
+    }
+    if (surplus.length > 0) {
+      console.warn(`[i18n] Keys in "${locale}" are absent from "${defaultLocale}": ${surplus.join(', ')}`)
+    }
+    for (const { key, missing: gone, surplus: extra } of placeholderReport(locale)) {
+      const parts = [
+        gone.length === 0 ? '' : `missing ${gone.map((name) => `{${name}}`).join(', ')}`,
+        extra.length === 0 ? '' : `unexpected ${extra.map((name) => `{${name}}`).join(', ')}`,
+      ].filter((part) => part !== '')
+      console.warn(`[i18n] "${key}" in "${locale}" does not match "${defaultLocale}": ${parts.join('; ')}`)
+    }
+  }
 }

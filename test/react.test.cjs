@@ -6,7 +6,7 @@ const assert = require('node:assert/strict')
 const { createElement } = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
 const { I18nProvider, useLocale, useTranslations } = require('@yuzhuc/i18n/react')
-const { Trans } = require('@yuzhuc/i18n/trans')
+const { Trans } = require('@yuzhuc/i18n/react-trans')
 const { defineI18n } = require('@yuzhuc/i18n')
 
 const messages = {

@@ -16,7 +16,7 @@ const ENTRY_POINTS = [
   './format',
   './seo',
   './head',
-  './trans',
+  './react-trans',
   './routing',
   './vue',
   './nuxt',
@@ -51,4 +51,19 @@ test('the React entry keeps its client directive in both formats', () => {
 test('the CJS React entry is still strict mode', () => {
   const source = require('node:fs').readFileSync('dist/cjs/react.js', 'utf8')
   assert.ok(source.includes('"use strict";'), 'CJS entry lost its strict mode')
+})
+
+test('the distributable stays within its size budget', () => {
+  const fs = require('node:fs')
+  const path = require('node:path')
+  let bytes = 0
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) walk(full)
+      else bytes += fs.statSync(full).size
+    }
+  }
+  walk('dist')
+  assert.ok(bytes < 500000, `dist is ${bytes} bytes, over the 500KB budget`)
 })

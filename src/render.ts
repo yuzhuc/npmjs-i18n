@@ -27,9 +27,12 @@ import type {
 } from './internal/types.js'
 import {
   LOCALE_COOKIE,
+  negotiateLocale,
+  normalizeLanding,
   readLocaleCookie,
   withTrailingSlash,
   writeLocaleCookie,
+  type RedirectOptions,
   type TrailingSlash,
 } from './routing.js'
 
@@ -44,6 +47,12 @@ export type RenderOptions = {
   landingPath?: string
   /** Match `trailingSlash` in the app's config. */
   trailingSlash?: TrailingSlash
+  /**
+   * `as-needed` serves the default locale without a prefix, so its routes are
+   * bare paths. The app serves them through an optional locale segment, whose
+   * params need one entry without a locale (e.g. `{}`) that the app adds itself.
+   */
+  strategy?: RedirectOptions['strategy']
 }
 
 export type RenderPlan<L extends string, Mode extends RenderMode = RenderMode> = {
@@ -77,12 +86,6 @@ export function localeParams<
   return i18n.locales.map((locale) => ({ [param]: locale }))
 }
 
-/** A leading slash and no trailing one; `'/'` becomes the empty suffix. */
-function normalizeLanding(path: string): string {
-  const withSlash = path.startsWith('/') ? path : `/${path}`
-  return withSlash === '/' ? '' : withSlash.replace(/\/+$/, '')
-}
-
 /**
  * Every locale-prefixed URL for these routes, in locale-major order.
  *
@@ -99,10 +102,17 @@ export function localeRoutes<
   const landing = options.landingPath === undefined ? '' : normalizeLanding(options.landingPath)
   const routes: string[] = []
 
+  const bareDefault = options.strategy === 'as-needed'
   for (const locale of i18n.locales) {
     for (const path of paths) {
       const suffix = path === '/' ? landing : normalizeLanding(path)
-      routes.push(withTrailingSlash(`/${locale}${suffix}`, options.trailingSlash))
+      // Under `as-needed` the default locale lives at bare paths; listing it
+      // prefixed would prerender URLs that only redirect.
+      const route =
+        bareDefault && locale === i18n.defaultLocale
+          ? suffix === '' ? '/' : suffix
+          : `/${locale}${suffix}`
+      routes.push(withTrailingSlash(route, options.trailingSlash))
     }
   }
 
@@ -162,7 +172,7 @@ export type IsrPlan<L extends string> = RenderPlan<L, 'isr'>
 
 /**
  * Incremental regeneration: same pages as SSG, but an unlisted URL is rendered
- * on demand and then cached. Guard it with `isrLocale`, or `/fr` caches the
+ * on demand and then cached. Guard it with `staticLocale`, or `/fr` caches the
  * default locale's page under a French URL.
  */
 export function createIsrPlan<
@@ -171,15 +181,6 @@ export function createIsrPlan<
   D extends L = L,
 >(i18n: I18n<L, M, D>, options: RenderOptions = {}): IsrPlan<L> {
   return createRenderPlan(i18n, 'isr', options)
-}
-
-/** The declared locale, or `null` when the URL was never prerendered. */
-export function isrLocale<
-  L extends string,
-  M extends { readonly [K in L]: MessageTree },
-  D extends L = L,
->(i18n: I18n<L, M, D>, raw: string | null | undefined): L | null {
-  return staticLocale(i18n, raw)
 }
 
 export type PprPlan<L extends string> = RenderPlan<L, 'ppr'>
@@ -208,6 +209,11 @@ export type LocaleStoreOptions = {
   cookie?: string
   /** Write the choice back to the cookie. Defaults to true. */
   persist?: boolean
+  /**
+   * Negotiate the starting locale from the browser's languages when no
+   * explicit locale or stored choice exists. Client-only.
+   */
+  detect?: boolean
 }
 
 /**
@@ -220,6 +226,13 @@ export type LocaleStoreOptions = {
  * const locale = useSyncExternalStore(store.subscribe, store.getLocale, store.getLocale)
  * ```
  */
+/** `navigator.languages` as an Accept-Language header, on the client only. */
+// Same three lines as vue.ts: this module stays framework-free.
+function browserLanguages(): string | null {
+  if (typeof navigator === 'undefined') return null
+  return navigator.languages.length > 0 ? navigator.languages.join(',') : navigator.language
+}
+
 export function createLocaleStore<
   L extends string,
   M extends { readonly [K in L]: MessageTree },
@@ -229,12 +242,10 @@ export function createLocaleStore<
   const stored =
     options.locale ??
     (typeof document === 'undefined' ? undefined : readLocaleCookie(document.cookie, cookie))
+  const detected = stored ?? (options.detect === true ? negotiateLocale(i18n, browserLanguages()) : undefined)
 
-  let current = i18n.resolveLocale(stored)
+  let current = i18n.resolveLocale(detected)
   const listeners = new Set<() => void>()
-  // `createTranslator` rebuilds the key resolver; the store serves many calls
-  // per locale, so build one per locale and reuse it.
-  const translators = new Map<string, LooseTranslator>()
 
   function setLocale(locale: string): void {
     const resolved = i18n.resolveLocale(locale)
@@ -253,11 +264,7 @@ export function createLocaleStore<
       return () => listeners.delete(listener)
     },
     t: ((key: string, values?: Values, translateOptions?: TranslateOptions) => {
-      let translate = translators.get(current)
-      if (translate === undefined) {
-        translate = i18n.createTranslator(current) as unknown as LooseTranslator
-        translators.set(current, translate)
-      }
+      const translate = i18n.createTranslator(current) as unknown as LooseTranslator
       return translate(key, values, translateOptions)
     }) as TranslatorFor<M[D], undefined>,
   }

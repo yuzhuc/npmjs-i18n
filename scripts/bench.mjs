@@ -3,6 +3,7 @@
  *
  * The caches in `message.ts` and `translator.ts` exist because of these
  * numbers; re-run this before and after touching either.
+ * Baseline output lives in `scripts/bench.baseline.txt`.
  */
 import { defineI18n } from '../dist/esm/core.js'
 import { createLocaleStore } from '../dist/esm/render.js'
@@ -36,7 +37,7 @@ bench('icu', 3e5, () => t('items', { count: 2 }))
 bench('inline', 3e5, () => t('inline', { count: 2 }))
 bench('missing', 1e6, () => t('nope'))
 
-// The CSR store keeps one translator per locale; this is the path Vue and
+// Translators live in the core cache; this is the path Vue and
 // React's useSyncExternalStore bindings actually call.
 const store = createLocaleStore(i18n, { locale: 'en', persist: false })
 bench('store.t', 5e5, () => store.t('hi', { name: 'A' }))

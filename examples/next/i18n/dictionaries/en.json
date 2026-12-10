@@ -1,0 +1,6 @@
+{
+  "home": {
+    "title": "Hello",
+    "intro": "Hi {name}, welcome back."
+  }
+}

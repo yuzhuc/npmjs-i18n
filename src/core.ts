@@ -6,18 +6,23 @@
  * Implementation lives in `./internal/*`; this file is the public surface.
  */
 export { defineI18n } from './internal/createI18n.js'
+export {
+  createLocaleLoader,
+  createLocaleSwitch,
+  defineLazyI18n,
+  type LocaleSwitch,
+  type LocaleSwitchState,
+} from './internal/lazy.js'
 export { buildTranslator } from './internal/translator.js'
 export {
   formatMessage,
-  interpolate,
   resolveMessage,
   resolveNode,
-  getNestedValue,
   missingKeysIn,
-  deepCompareKeys,
   flattenKeys,
   placeholdersIn,
   placeholderMismatches,
+  isMessageTree,
   type KeyPath,
 } from './internal/dictionary.js'
 export {
@@ -28,19 +33,20 @@ export {
   makeLocaleResolver,
   type RTLLocale,
 } from './internal/locale.js'
-/** The name a hand-written layer tends to use for `getLocaleDirection`. */
-export { getLocaleDirection as getTextDirection } from './internal/locale.js'
 export { selectPluralForm } from './internal/plural.js'
 export { renderIcu, renderMessage, looksLikeIcu } from './internal/message.js'
+export { pseudoLocalize } from './internal/pseudo.js'
 
 export type {
   I18n,
   I18nConfig,
+  LazyI18n,
   LocaleLabel,
   LocaleParams,
   MessageParams,
   MessageReport,
   MessageTree,
+  MissingKeyInfo,
   PathValue,
   PlaceholderMismatch,
   MessagesAt,
@@ -53,10 +59,3 @@ export type {
   Widen,
 } from './internal/types.js'
 export type { KeysOf, KeysUnder, NamespaceOf } from './internal/types.js'
-export type {
-  Dictionary,
-  DictionaryKeys,
-  TranslationKey,
-  TranslationVars,
-  NestedKeyOf,
-} from './internal/types.js'

@@ -1,0 +1,9 @@
+# Baseline: `npm run bench` on 2026-12-10, node v24.18.0, Windows x64.
+# Machine-dependent: compare runs on the same box, not against these numbers.
+
+plain        10M ops/s  99ms
+interp        5M ops/s  101ms
+icu           2M ops/s  122ms
+inline        4M ops/s  78ms
+missing      47M ops/s  21ms
+store.t       4M ops/s  138ms

@@ -137,3 +137,123 @@ test('the router option redirects unprefixed paths and syncs the URL locale', ()
     Object.defineProperty(globalThis, 'navigator', { value: previous, configurable: true })
   }
 })
+
+test('the router guard keeps the query string and hash across the redirect', () => {
+  // Negotiation reads the ambient navigator, so pin it: the redirect target
+  // is incidental here, the preserved query and hash are the point.
+  const previous = globalThis.navigator
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { languages: ['en'], language: 'en' },
+    configurable: true,
+  })
+  try {
+    const router = { guard: undefined, beforeEach(guard) { this.guard = guard } }
+    const app = { provide() {}, config: { globalProperties: {} } }
+    createI18nPlugin(i18n, { locale: 'en', router }).install(app)
+    assert.deepEqual(
+      router.guard({ path: '/home', params: {}, query: { x: '1' }, hash: '#top' }),
+      { path: '/en/home', query: { x: '1' }, hash: '#top' }
+    )
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: previous, configurable: true })
+  }
+})
+
+test('setLocale persists the choice to the cookie by default', () => {
+  const previous = globalThis.document
+  let written = ''
+  globalThis.document = {
+    get cookie() { return written },
+    set cookie(value) { written = value },
+  }
+  try {
+    const context = withPlugin('en').runWithContext(() => useI18n())
+    context.setLocale('zh')
+    assert.match(written, /NEXT_LOCALE=zh/)
+    const plain = createApp({})
+    plain.use(createI18nPlugin(i18n, { locale: 'en', persist: false }))
+    written = ''
+    plain.runWithContext(() => useI18n()).setLocale('zh')
+    assert.equal(written, '', 'persist: false writes nothing')
+  } finally {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  }
+})
+
+test('detect starts from the stored choice, then the browser languages', () => {
+  const previousNavigator = globalThis.navigator
+  const previousDocument = globalThis.document
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { languages: ['zh'], language: 'zh' },
+    configurable: true,
+  })
+  try {
+    globalThis.document = { cookie: '' }
+    const detected = createApp({})
+    detected.use(createI18nPlugin(i18n, { detect: true }))
+    assert.equal(detected.runWithContext(() => useI18n()).locale.value, 'zh')
+    globalThis.document = { cookie: 'NEXT_LOCALE=en' }
+    const stored = createApp({})
+    stored.use(createI18nPlugin(i18n, { detect: true }))
+    assert.equal(stored.runWithContext(() => useI18n()).locale.value, 'en', 'the cookie wins')
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: previousNavigator, configurable: true })
+    if (previousDocument === undefined) delete globalThis.document
+    else globalThis.document = previousDocument
+  }
+})
+
+test('Trans treats prototype names as unknown tags', async () => {
+  const app = createSSRApp({
+    render: () => h(Trans, { text: 'x <constructor>y</constructor> z', components: { b: 'strong' } }),
+  })
+  const html = await renderToString(app)
+  assert.ok(html.includes('&lt;constructor&gt;y&lt;/constructor&gt;'), html)
+})
+
+test('the router guard honours as-needed', () => {
+  const previous = globalThis.navigator
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { languages: ['en'], language: 'en' },
+    configurable: true,
+  })
+  try {
+    const app = createApp({})
+    const router = {
+      guard: undefined,
+      beforeEach(guard) {
+        this.guard = guard
+      },
+    }
+    createI18nPlugin(i18n, { locale: 'en', router, strategy: 'as-needed' }).install(app)
+    assert.deepEqual(router.guard({ path: '/en/home', params: {} }), { path: '/home' })
+    assert.equal(router.guard({ path: '/home', params: {} }), undefined)
+    assert.equal(router.guard({ path: '/zh/home', params: { locale: 'zh' } }), undefined)
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: previous, configurable: true })
+  }
+})
+
+test('useLazyLocale switches after the load', async () => {
+  const { defineLazyI18n, createLocaleLoader, createLocaleSwitch } =
+    await import('../dist/esm/core.js')
+  const { useLazyLocale } = await import('../dist/esm/vue.js')
+  const lazyI18n = defineLazyI18n({
+    locales: ['en', 'zh'],
+    defaultLocale: 'en',
+    messages: { en: messages.en },
+  })
+  const app = createApp({})
+  app.use(createI18nPlugin(lazyI18n, { locale: 'en' }))
+  const loadLocale = createLocaleLoader(lazyI18n, async () => messages.zh)
+  const localeSwitch = createLocaleSwitch({ initialLocale: 'en', loadLocale })
+  const { locale, isLoading, switchLocale } = app.runWithContext(() => useLazyLocale(localeSwitch))
+  assert.equal(locale.value, 'en')
+  assert.equal(isLoading.value, false)
+  const pending = switchLocale('zh')
+  assert.equal(isLoading.value, true)
+  assert.equal(await pending, true)
+  assert.equal(locale.value, 'zh')
+  assert.equal(isLoading.value, false)
+})

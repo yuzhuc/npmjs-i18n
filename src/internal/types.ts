@@ -7,22 +7,33 @@ export type MessageTree = { readonly [key: string]: string | MessageTree }
  */
 export type Values = Record<string, string | number | Date>
 
-/** Dotted key paths of a message dictionary, e.g. 'common.title'. */
-export type KeysOf<T> = {
-  [K in keyof T & string]: T[K] extends string ? K : `${K}.${KeysOf<T[K]>}`
-}[keyof T & string]
+/**
+ * Dotted key paths of a message dictionary, e.g. `common.title`. An empty
+ * dictionary has no paths to enumerate, so it falls back to `string`: `t()`
+ * stays usable (loosely typed) until the first keys land.
+ */
+export type KeysOf<T> = [keyof T & string] extends [never]
+  ? string
+  : {
+      [K in keyof T & string]: T[K] extends string ? K : `${K}.${KeysOf<T[K]>}`
+    }[keyof T & string]
 
 /** Keys whose value is an object rather than a message: they can be namespaces. */
 export type NamespaceOf<T> = {
   [K in keyof T & string]: T[K] extends string ? never : K
 }[keyof T & string]
 
-/** Dotted key paths below one namespace, relative to that namespace. */
-export type KeysUnder<T extends MessageTree, NS extends keyof T & string> = T[NS] extends string
-  ? never
-  : T[NS] extends MessageTree
-    ? KeysOf<T[NS]>
-    : string
+/**
+ * Dotted key paths below one namespace, relative to that namespace. Empty
+ * dictionaries fall back to `string`, like `KeysOf`.
+ */
+export type KeysUnder<T extends MessageTree, NS extends keyof T & string> = [keyof T & string] extends [never]
+  ? string
+  : T[NS] extends string
+    ? never
+    : T[NS] extends MessageTree
+      ? KeysOf<T[NS]>
+      : string
 
 /**
  * The message stored under a dotted path, so `t()` can type its values from
@@ -85,6 +96,8 @@ export type TranslateOptions = {
   count?: number
   /** Default locale-aware formatting in ICU `number` / `date` placeholders. */
   locale?: string
+  /** Rendered (with alues) when the key is missing everywhere. */
+  defaultValue?: string
   /** IANA zone for `date` / `time` placeholders, e.g. `'Asia/Shanghai'`. */
   timeZone?: string
 }
@@ -149,12 +162,20 @@ export type PlaceholderMismatch = {
 
 export type MessagesByLocale<L extends string> = Record<L, MessageTree>
 
+/** Where a missing key was looked up: the resolved locale and full dotted key. */
+export type MissingKeyInfo = { locale: string; key: string }
+
 export type I18nConfig<M extends { readonly [K in string]: MessageTree }, D extends keyof M & string> = {
   locales: readonly (keyof M & string)[]
   defaultLocale: D
   messages: M
   /** Optional display names for a language picker. */
   displayNames?: Partial<Record<keyof M & string, LocaleLabel>>
+  /**
+   * Called once per missing key per translator. A key that falls back to the
+   * default locale is not reported: only keys missing everywhere are missing.
+   */
+  onMissing?: (info: MissingKeyInfo) => void
 }
 
 /**
@@ -191,7 +212,15 @@ export type I18n<
   /** The default locale's dictionary, which defines the key types. */
   defaultMessages: M[D]
   messages: M
+  /**
+   * Exact declared membership (case-sensitive): the SSG/ISR guard.
+   * Runtime input goes through `resolveLocale` instead.
+   */
   hasLocale: (value: string) => value is L
+  /**
+   * Forgiving resolution for runtime input: normalized exact match, then the
+   * base language, then the default locale. Never throws, never null.
+   */
   resolveLocale: (value?: string | null) => L
   /** The locale's dictionary: same keys as `defaultMessages`, values widened. */
   getMessages: (locale: string) => Widen<M[D]>
@@ -211,7 +240,10 @@ export type I18n<
   getLocaleLabel: (locale: string) => LocaleLabel
   /** English name only, e.g. `'Chinese'`. Falls back to the code. */
   getLocaleName: (locale: string) => string
-  /** Only declared locales are accepted; unknown values resolve at runtime. */
+  /**
+   * Only declared locales are accepted; unknown values resolve at runtime.
+   * Translators are cached per locale and namespace, so callers share them.
+   */
   createTranslator: <NS extends string | undefined = undefined>(
     locale: L,
     namespace?: NS
@@ -223,22 +255,41 @@ export type I18n<
  * to the whole union, so `KeysOf<M[L]>` would distribute over every dictionary.
  * Indexing through `keyof M` keeps the result a single shape.
  */
+/**
+ * Fills the lazy locales of a partial dictionary map with the generic
+ * `MessageTree`, so a lazily-defined instance still satisfies `I18n`.
+ * Loaded locales keep their narrowed types; `M[D]` is untouched.
+ */
+export type Filled<M extends { readonly [K in string]: MessageTree }, L extends string> = {
+  [K in L]: K extends keyof M ? M[K] : MessageTree
+}
+
+/**
+ * An i18n instance whose non-default dictionaries load on demand.
+ *
+ * Structurally an `I18n`: every routing, SEO, and render helper accepts it.
+ * The one sharp edge is `.messages` - unloaded locales are absent until
+ * `registerMessages`, so prefer `getMessages()`, which throws an actionable
+ * error instead of handing back `undefined`.
+ */
+export type LazyI18n<
+  L extends string,
+  M extends { readonly [K in string]: MessageTree },
+  D extends L,
+> = I18n<L, Filled<M, L>, D> & {
+  /** Whether this locale dictionary is loaded. False for undeclared locales. */
+  isLoaded: (locale: string) => boolean
+  /**
+   * Stores a lazy locale dictionary, typically from a dynamic import:
+   * `registerMessages('zh', (await import('./dictionaries/zh.json')).default)`.
+   * Rejects undeclared locales and non-dictionaries; key drift against the
+   * default locale warns in development. Re-registering overwrites, which is
+   * what makes HMR work.
+   */
+  registerMessages: (locale: L, messages: MessageTree) => void
+}
+
 export type MessagesAt<M, L extends string> = M[L & keyof M]
 
 /** Next.js `params` for a `[locale]` segment, awaited or not. */
 export type LocaleParams = Promise<Record<string, string | string[]>> | Record<string, string | string[]>
-
-/**
- * Names used by hand-written i18n layers, kept as aliases so a migration does
- * not have to rename types at every call site.
- */
-/** A dictionary. */
-export type Dictionary<T extends MessageTree = MessageTree> = T
-/** Top-level keys of a dictionary. */
-export type DictionaryKeys<T extends MessageTree = MessageTree> = keyof T
-/** Dotted key paths of a dictionary. */
-export type TranslationKey<T extends MessageTree = MessageTree> = KeysOf<T>
-/** Alias of `KeysOf`. */
-export type NestedKeyOf<T = MessageTree> = KeysOf<T>
-/** Interpolation values. */
-export type TranslationVars = Values

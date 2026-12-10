@@ -5,7 +5,7 @@
  * parameters, so the constraint would silently degrade to `string` there.
  */
 import { defineI18n } from '../dist/esm/core.js'
-import { Trans } from '../dist/esm/trans.js'
+import { Trans } from '../dist/esm/react-trans.js'
 import { useTranslations } from '../dist/esm/react.js'
 
 const i18n = defineI18n({
