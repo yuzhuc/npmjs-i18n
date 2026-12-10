@@ -160,7 +160,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vue/server-renderer": "^3.5.45",
-    "esbuild": "^0.24.2",
+    "esbuild": "^0.28.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "typescript": "^5.9.0",
