@@ -328,3 +328,43 @@ test('localeMetadata serves the default locale bare under as-needed', async () =
   })
   assert.equal(meta.alternates.canonical, 'https://example.com/home')
 })
+
+test('localeFromRequest prefers the cookie, then Accept-Language', async () => {
+  const { localeFromRequest } = await import('../dist/esm/next.js')
+  const cookie = new Request('http://localhost/', {
+    headers: { 'accept-language': 'en', cookie: 'NEXT_LOCALE=zh' },
+  })
+  assert.equal(localeFromRequest(i18n, cookie), 'zh')
+  const header = new Request('http://localhost/', { headers: { 'accept-language': 'ja' } })
+  assert.equal(localeFromRequest(i18n, header), 'ja')
+  assert.equal(localeFromRequest(i18n, new Request('http://localhost/')), 'en')
+})
+
+test('createLocaleMiddleware keeps redirects under the base', async () => {
+  const { createLocaleMiddleware } = await import('../dist/esm/next.js')
+  const middleware = createLocaleMiddleware(i18n, { basePath: '/docs', landingPath: '/dashboard' })
+  const response = middleware(
+    new Request('http://localhost/docs', { headers: { 'accept-language': 'zh' } })
+  )
+  assert.equal(response.headers.get('location'), 'http://localhost/docs/zh/dashboard')
+  assert.equal(
+    middleware(new Request('http://localhost/docs/_next/static/a.js')),
+    undefined,
+    'assets under the base must not redirect'
+  )
+  assert.equal(
+    middleware(new Request('http://localhost/other', { headers: { 'accept-language': 'zh' } })),
+    undefined,
+    'paths outside the base are left alone'
+  )
+})
+
+test('localeMetadata builds URLs under the base', async () => {
+  const { localeMetadata } = await import('../dist/esm/next.js')
+  const meta = await localeMetadata(
+    i18n,
+    { locale: 'zh' },
+    { path: '/home', baseUrl: 'https://example.com', basePath: '/docs' }
+  )
+  assert.equal(meta.alternates.canonical, 'https://example.com/docs/zh/home')
+})

@@ -332,6 +332,19 @@ const locale = staticLocale(i18n, params.locale)
 if (locale === null) notFound()
 ```
 
+Under Cache Components (`use cache`), tag dictionary reads per locale,
+or one language's cache entry gets reused for another:
+
+```ts
+import { cacheTag } from 'next/cache'
+
+async function getDictionary(locale: Locale) {
+  'use cache'
+  cacheTag(`i18n-${locale}`)
+  return i18n.getMessages(locale)
+}
+```
+
 CSR:
 
 ```ts
@@ -419,6 +432,21 @@ export async function generateMetadata({ params }) {
 }
 ```
 
+Sub-path deployment (`basePath: '/docs'` in `next.config`): pass the same base in,
+and redirects, language links and SEO all stay under it, while paths outside the base pass through:
+
+```ts
+export const proxy = createLocaleMiddleware(i18n, { basePath: '/docs' })
+// generateAlternates / generateSitemap / localeMetadata / localeRoutes take basePath too
+```
+
+Read the current request's locale in middleware / Route Handlers:
+
+```ts
+import { localeFromRequest } from '@yuzhuc/i18n/next'
+const locale = localeFromRequest(i18n, request)  // cookie -> Accept-Language -> default
+```
+
 ### Vue 3
 
 ```ts
@@ -478,6 +506,9 @@ import { i18n, landingPath } from '~/i18n'
 
 export default createLocaleServerMiddleware(i18n, { landingPath })
 ```
+
+Sub-path deployment (`app.baseURL: '/docs/'` in `nuxt.config`): pass `basePath: '/docs'`,
+same behaviour as Next; `localeRoutes` (the prerender list) and SEO take it too.
 
 Included: prefixed paths pass through, `/en/zh/home` collapses, prefix casing is fixed, bare paths gain a prefix, `Vary: Accept-Language`, and `/_nuxt`, `/__nuxt`, `/api`, and dotted paths are skipped (`ignore` overrides). Default `307`; pass `status: 308` for CDN caching. On h3 v1 the redirect goes through `event.node.res`; on h3 v2 (and web-only runtimes without a Node response) it returns a standard `Response` instead - both event shapes are accepted.
 
@@ -598,7 +629,7 @@ As-needed sites pass `strategy` to SEO as well (`generateAlternates` / `generate
 
 ```
 npm run build            # tsc dual output + postbuild (markers/directives/exec bit)
-npm test                 # 396 tests: behavior + types + ESM/CJS parity
+npm test                 # 409 tests: behavior + types + ESM/CJS parity
 npm run typecheck        # type tests (types/)
 npm run bench            # render hot-path benchmark (baseline: scripts/bench.baseline.txt)
 ```

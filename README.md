@@ -331,6 +331,19 @@ const locale = staticLocale(i18n, params.locale)
 if (locale === null) notFound()
 ```
 
+Cache Components（`use cache`）下，字典读取要按语言打缓存键，
+否则一个语言的缓存会被另一个语言复用：
+
+```ts
+import { cacheTag } from 'next/cache'
+
+async function getDictionary(locale: Locale) {
+  'use cache'
+  cacheTag(`i18n-${locale}`)
+  return i18n.getMessages(locale)
+}
+```
+
 CSR：
 
 ```ts
@@ -417,6 +430,21 @@ export async function generateMetadata({ params }) {
 }
 ```
 
+子路径部署（`next.config` 里配了 `basePath: '/docs'`）时，把同一个 base 传进来，
+重定向、语言链接、SEO 全都留在 base 下面，base 之外的路径一律放行：
+
+```ts
+export const proxy = createLocaleMiddleware(i18n, { basePath: '/docs' })
+// generateAlternates / generateSitemap / localeMetadata / localeRoutes 同理传 basePath
+```
+
+Middleware / Route Handler 里读本次请求的语言：
+
+```ts
+import { localeFromRequest } from '@yuzhuc/i18n/next'
+const locale = localeFromRequest(i18n, request)  // cookie -> Accept-Language -> 默认语言
+```
+
 ### Vue 3
 
 ```ts
@@ -477,6 +505,9 @@ import { i18n, landingPath } from '~/i18n'
 
 export default createLocaleServerMiddleware(i18n, { landingPath })
 ```
+
+子路径部署（`nuxt.config` 里 `app.baseURL: '/docs/'`）时传 `basePath: '/docs'`，
+行为与 Next 一致；`localeRoutes`（prerender 列表）与 SEO 同理。
 
 自带：已带语言的路径放行、`/en/zh/home` 收敛、前缀大小写纠正、补前缀、`Vary: Accept-Language`，并跳过 `/_nuxt`、`/__nuxt`、`/api` 和带扩展名的路径（可用 `ignore` 覆盖）。默认 `307`，需要 CDN 缓存就传 `status: 308`。h3 v1 下走 `event.node.res` 写入重定向；h3 v2（以及没有 Node 响应的 web-only 运行时）改为返回标准 `Response`，两种事件形状都认。
 
@@ -597,7 +628,7 @@ as-needed 站点 SEO 也要同传 `strategy`（`generateAlternates` / `generateS
 
 ```
 npm run build            # tsc 双产物 + postbuild（标记/指令/可执行位）
-npm test                 # 385 个测试：行为 + 类型 + ESM/CJS 一致性
+npm test                 # 409 个测试：行为 + 类型 + ESM/CJS 一致性
 npm run typecheck        # 类型测试（types/）
 npm run bench            # 渲染热路径基准（基线见 scripts/bench.baseline.txt）
 ```

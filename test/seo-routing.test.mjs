@@ -17,6 +17,7 @@ import {
   hostForLocale,
   localeFromHost,
   negotiateLocale,
+  normalizeBasePath,
   normalizeHost,
   parseAcceptLanguage,
   normalizeLocalePath,
@@ -26,9 +27,11 @@ import {
   resolveClientLocale,
   schemeOf,
   serializeLocaleCookie,
+  stripBasePath,
   stripLocale,
   switchDomainUrl,
   switchLocalePath,
+  withBasePath,
   withTrailingSlash,
   writeLocaleCookie,
 } from '../dist/esm/routing.js'
@@ -866,4 +869,102 @@ test('resolveClientLocale prefers the URL prefix, then the browser', () => {
   assert.equal(resolveClientLocale(i18n, '/home', ['ja', 'en']), 'ja')
   assert.equal(resolveClientLocale(i18n, '/home', null), 'en')
   assert.equal(resolveClientLocale(i18n, '/home', 'zh', { preference: 'ja' }), 'ja')
+})
+// --- basePath -----------------------------------------------------------
+// Sub-path deployment: locale logic sees the path inside the base, and every
+// target is prefixed back.
+
+test('normalizeBasePath canonicalises, strip/with round-trip', () => {
+  assert.equal(normalizeBasePath(undefined), '')
+  assert.equal(normalizeBasePath('/'), '')
+  assert.equal(normalizeBasePath('docs'), '/docs')
+  assert.equal(normalizeBasePath('/docs/'), '/docs')
+  assert.equal(stripBasePath('/docs/zh/home', '/docs'), '/zh/home')
+  assert.equal(stripBasePath('/docs', '/docs'), '/')
+  assert.equal(stripBasePath('/other', '/docs'), null)
+  assert.equal(stripBasePath('/docshop/x', '/docs'), null, 'a prefix of a segment is not the base')
+  assert.equal(withBasePath('/zh/home', '/docs'), '/docs/zh/home')
+  assert.equal(withBasePath('/', '/docs'), '/docs')
+  assert.equal(withBasePath('/x', undefined), '/x')
+})
+
+test('planLocaleRedirect keeps redirects under the base', () => {
+  assert.equal(planLocaleRedirect(i18n, '/docs', 'zh', { basePath: '/docs' }), '/docs/zh')
+  assert.equal(planLocaleRedirect(i18n, '/docs/', 'zh', { basePath: '/docs' }), '/docs/zh')
+  assert.equal(planLocaleRedirect(i18n, '/docs/foo', 'zh', { basePath: '/docs' }), '/docs/zh/foo')
+  assert.equal(planLocaleRedirect(i18n, '/docs/zh/foo', 'zh', { basePath: '/docs' }), null)
+  assert.equal(planLocaleRedirect(i18n, '/docs/EN/foo', 'zh', { basePath: '/docs' }), '/docs/en/foo')
+  assert.equal(
+    planLocaleRedirect(i18n, '/other', 'zh', { basePath: '/docs' }),
+    null,
+    'outside the base is left alone'
+  )
+})
+
+test('normalizeLocalePath collapses inside the base', () => {
+  assert.equal(
+    normalizeLocalePath(i18n, '/docs/en/zh/home', { basePath: '/docs' }),
+    '/docs/zh/home'
+  )
+  assert.equal(normalizeLocalePath(i18n, '/docs/en/home', { basePath: '/docs' }), null)
+  assert.equal(normalizeLocalePath(i18n, '/en/zh/home', { basePath: '/docs' }), null)
+})
+
+test('stripLocale reads the locale inside the base', () => {
+  assert.deepEqual(stripLocale(i18n, '/docs/zh/home', { basePath: '/docs' }), {
+    locale: 'zh',
+    path: '/home',
+  })
+  assert.equal(stripLocale(i18n, '/other/zh', { basePath: '/docs' }), null)
+})
+
+test('switchLocalePath keeps language links under the base', () => {
+  assert.equal(
+    switchLocalePath(i18n, '/docs/en/settings', 'zh', { basePath: '/docs' }),
+    '/docs/zh/settings'
+  )
+  assert.equal(switchLocalePath(i18n, '/docs', 'zh', { basePath: '/docs' }), '/docs/zh')
+  assert.equal(
+    switchLocalePath(i18n, '/docs', 'en', { basePath: '/docs', strategy: 'as-needed' }),
+    '/docs'
+  )
+})
+
+test('resolveClientLocale reads the prefix inside the base', () => {
+  assert.equal(resolveClientLocale(i18n, '/docs/zh/home', null, { basePath: '/docs' }), 'zh')
+  assert.equal(resolveClientLocale(i18n, '/docs/home', 'zh', { basePath: '/docs' }), 'zh')
+})
+
+test('alternates and sitemap are built under the base', () => {
+  const alternates = generateAlternates(i18n, '/home', {
+    baseUrl: base,
+    locale: 'zh',
+    basePath: '/docs',
+  })
+  assert.equal(alternates.canonical, 'https://example.com/docs/zh/home')
+  assert.equal(alternates.languages['x-default'], 'https://example.com/docs/en/home')
+  const entries = generateSitemap(i18n, [{ path: '/home', images: ['og.png'] }], {
+    baseUrl: base,
+    basePath: '/docs',
+  })
+  assert.equal(entries[0].url, 'https://example.com/docs/en/home')
+  assert.deepEqual(entries[0].images, ['https://example.com/docs/og.png'])
+  assert.equal(entries[0].alternates.languages['zh'], 'https://example.com/docs/zh/home')
+})
+
+test('page metadata and robots follow the base', () => {
+  const meta = buildPageMetadata(i18n, {
+    locale: 'zh',
+    path: '/home',
+    baseUrl: base,
+    basePath: '/docs',
+    image: { url: 'og.png' },
+  })
+  assert.equal(meta.alternates.canonical, 'https://example.com/docs/zh/home')
+  assert.equal(meta.openGraph.url, 'https://example.com/docs/zh/home')
+  assert.equal(meta.openGraph.images[0].url, 'https://example.com/docs/og.png')
+  assert.equal(
+    generateRobots({ baseUrl: base, basePath: '/docs' }).sitemap,
+    'https://example.com/docs/sitemap.xml'
+  )
 })

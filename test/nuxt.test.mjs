@@ -323,3 +323,19 @@ test('an unknown host falls through to path routing', () => {
   crossing(event)
   assert.equal(res.headers.location, '/zh/home')
 })
+
+test('the server middleware keeps redirects under the base', () => {
+  const based = createLocaleServerMiddleware(i18n, {
+    landingPath: '/dashboard',
+    basePath: '/docs',
+  })
+  const [event, res] = fakeEvent('/docs', { 'accept-language': 'zh' })
+  based(event)
+  assert.equal(res.headers.location, '/docs/zh/dashboard')
+  const [assetEvent, assetRes] = fakeEvent('/docs/_nuxt/app.js', { 'accept-language': 'zh' })
+  based(assetEvent)
+  assert.equal(assetRes.ended, false, 'assets under the base must not redirect')
+  const [outsideEvent, outsideRes] = fakeEvent('/other', { 'accept-language': 'zh' })
+  based(outsideEvent)
+  assert.equal(outsideRes.ended, false, 'paths outside the base are left alone')
+})

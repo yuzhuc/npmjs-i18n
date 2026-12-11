@@ -25,6 +25,7 @@ import {
   planLocaleRedirect,
   readLocaleCookie,
   serializeLocaleCookie,
+  stripBasePath,
   stripLocale,
   type LocaleDomain,
   type RedirectOptions,
@@ -221,6 +222,11 @@ export type LocaleMiddlewareEvent = {
 export type LocaleServerMiddlewareOptions = {
   /** Where a locale root should land, e.g. `/dashboard`. */
   landingPath?: string
+  /**
+   * Sub-path deployment (`app.baseURL: '/docs/'` in `nuxt.config`). Redirects
+   * stay under the base, and the `ignore` check runs on the path inside it.
+   */
+  basePath?: string
   /** Cookie that stores the visitor's choice. */
   cookie?: string
   trailingSlash?: 'never' | 'always'
@@ -294,7 +300,10 @@ export function createLocaleServerMiddleware<
 
     const queryAt = url.indexOf('?')
     const pathname = queryAt === -1 ? url : url.slice(0, queryAt)
-    if (ignore.test(pathname)) return
+    // Outside the base the app does not serve: leave alone.
+    const inner = stripBasePath(pathname, options.basePath)
+    if (inner === null) return
+    if (ignore.test(inner)) return
 
     const headers = eventHeaders(event) ?? {}
     const acceptLanguage = headerValue(headers, 'accept-language')
@@ -318,6 +327,7 @@ export function createLocaleServerMiddleware<
 
     const target = planLocaleRedirect(i18n, pathname, acceptLanguage, {
       preference,
+      basePath: options.basePath,
       landingPath: options.landingPath,
       trailingSlash: options.trailingSlash,
       strategy: options.strategy,
@@ -327,10 +337,11 @@ export function createLocaleServerMiddleware<
     // A negotiated redirect is the one moment the server knows the visitor's
     // locale better than the cookie does; a prefix repair must not clobber it.
     const negotiated =
-      stripLocale(i18n, pathname) === null && normalizeLocalePath(i18n, pathname) === null
+      stripLocale(i18n, pathname, options) === null &&
+      normalizeLocalePath(i18n, pathname, options) === null
     const setCookie =
       options.setCookie !== false && negotiated
-        ? serializeLocaleCookie(stripLocale(i18n, target)?.locale ?? i18n.defaultLocale, {
+        ? serializeLocaleCookie(stripLocale(i18n, target, options)?.locale ?? i18n.defaultLocale, {
             name: cookie,
             secure:
               options.secure ??

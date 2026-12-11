@@ -4,11 +4,13 @@ import { resolveLocaleParam } from './internal/params.js'
 import { localeParams } from './render.js'
 import {
   LOCALE_COOKIE,
+  negotiateLocale,
   normalizeLocalePath,
   planDomainRedirect,
   planLocaleRedirect,
   readLocaleCookie,
   serializeLocaleCookie,
+  stripBasePath,
   stripLocale,
   type LocaleDomain,
   type RedirectOptions,
@@ -132,6 +134,27 @@ export async function getI18nLocaleOrNull<
  * runtime dependency of this entry.
  */
 
+export type NextLocaleOptions = {
+  /** Cookie that stores the visitor's choice. */
+  cookie?: string
+}
+
+/**
+ * The locale for a request: cookie first, then `Accept-Language`, then
+ * `defaultLocale`. Takes a standard `Request`, so it runs in middleware, in a
+ * Route Handler, and on the edge.
+ */
+export function localeFromRequest<
+  L extends string,
+  M extends { readonly [K in L]: MessageTree },
+  D extends L = L,
+>(i18n: I18n<L, M, D>, request: Request, options: NextLocaleOptions = {}): L {
+  const cookie = options.cookie ?? LOCALE_COOKIE
+  return negotiateLocale(i18n, request.headers.get('accept-language'), {
+    preference: readLocaleCookie(request.headers.get('cookie'), cookie),
+  })
+}
+
 export type LocaleMetadataOptions<L extends string, Dict> = ParamOptions & DomainSeoOptions<L> & {
   /** Route without a locale prefix, e.g. `/home`. */
   path: string
@@ -203,6 +226,7 @@ export async function localeMetadata<
     domains: options.domains,
     protocol: options.protocol,
     strategy: options.strategy,
+    basePath: options.basePath,
     title: strings?.title,
     description: strings?.description,
   })
@@ -211,6 +235,11 @@ export async function localeMetadata<
 export type LocaleMiddlewareOptions = {
   /** Where a locale root should land, e.g. `/dashboard`. */
   landingPath?: string
+  /**
+   * Sub-path deployment (`basePath: '/docs'` in `next.config`). Redirects
+   * stay under the base, and the `ignore` check runs on the path inside it.
+   */
+  basePath?: string
   /** Cookie that stores the visitor's choice. */
   cookie?: string
   trailingSlash?: 'never' | 'always'
@@ -276,7 +305,10 @@ export function createLocaleMiddleware<
 
   return function localeMiddleware(request: Request): Response | undefined {
     const url = new URL(request.url)
-    if (ignore.test(url.pathname)) return
+    // Outside the base the app does not serve: leave alone.
+    const inner = stripBasePath(url.pathname, options.basePath)
+    if (inner === null) return
+    if (ignore.test(inner)) return
 
     const acceptLanguage = request.headers.get('accept-language')
     const preference = readLocaleCookie(request.headers.get('cookie'), cookie)
@@ -293,6 +325,7 @@ export function createLocaleMiddleware<
 
     const target = planLocaleRedirect(i18n, url.pathname, acceptLanguage, {
       preference,
+      basePath: options.basePath,
       landingPath: options.landingPath,
       trailingSlash: options.trailingSlash,
       strategy: options.strategy,
@@ -305,13 +338,13 @@ export function createLocaleMiddleware<
     // A negotiated redirect is the one moment the server knows the visitor's
     // locale better than the cookie does; a prefix repair must not clobber it.
     const negotiated =
-      stripLocale(i18n, url.pathname) === null &&
-      normalizeLocalePath(i18n, url.pathname) === null
+      stripLocale(i18n, url.pathname, options) === null &&
+      normalizeLocalePath(i18n, url.pathname, options) === null
     return redirect(
       location,
       status,
       options.setCookie !== false && negotiated
-        ? serializeLocaleCookie(stripLocale(i18n, target)?.locale ?? i18n.defaultLocale, {
+        ? serializeLocaleCookie(stripLocale(i18n, target, options)?.locale ?? i18n.defaultLocale, {
             name: cookie,
             secure: options.secure ?? url.protocol === 'https:',
           })

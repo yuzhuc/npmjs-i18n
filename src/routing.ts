@@ -169,7 +169,49 @@ export function negotiateLocale<L extends string, M extends MessagesByLocale<L>,
 
 export type TrailingSlash = 'never' | 'always'
 
-export type RedirectOptions = NegotiateOptions & {
+/**
+ * Sub-path deployment: the app is served under a prefix (`basePath: '/docs'`
+ * in Next, `app.baseURL: '/docs/'` in Nuxt). Locale logic only ever sees the
+ * path *inside* the base: `/docs/zh/home` is read as `/zh/home`, and every
+ * redirect or link target is prefixed back to `/docs/...`. A path outside the
+ * base is left alone: it belongs to whatever serves the site root.
+ */
+export type BasePathOptions = {
+  /** Path prefix the app is served under, e.g. `'/docs'`. */
+  basePath?: string
+}
+
+/** Canonical form: a leading slash, no trailing slash, `''` for the root. */
+export function normalizeBasePath(basePath: string | null | undefined): string {
+  if (!basePath || basePath === '/') return ''
+  const withSlash = basePath.startsWith('/') ? basePath : `/${basePath}`
+  return withSlash.replace(/\/+$/, '')
+}
+
+/**
+ * The path inside the base (`/docs/zh/home` -> `/zh/home`), or `null` when
+ * the path lives outside it. A bare base hit (`/docs`) is the app root (`/`).
+ */
+export function stripBasePath(
+  pathname: string,
+  basePath: string | null | undefined
+): string | null {
+  const base = normalizeBasePath(basePath)
+  if (base === '') return pathname
+  if (pathname === base) return '/'
+  if (pathname.startsWith(`${base}/`)) return pathname.slice(base.length)
+  return null
+}
+
+/** Puts the base back: `/zh/home` -> `/docs/zh/home`, `/` -> `/docs`. */
+export function withBasePath(pathname: string, basePath: string | null | undefined): string {
+  const base = normalizeBasePath(basePath)
+  if (base === '') return pathname
+  return pathname === '/' ? base : `${base}${pathname}`
+}
+
+export type RedirectOptions = NegotiateOptions &
+  BasePathOptions & {
   /**
    * `as-needed` serves the default locale without a prefix: an unprefixed
    * path stays as-is, and a default-prefixed one redirects to the bare path.
@@ -217,9 +259,12 @@ export function withTrailingSlash(path: string, trailingSlash: TrailingSlash = '
  */
 export function normalizeLocalePath<L extends string, M extends MessagesByLocale<L>, D extends L = L>(
   i18n: I18n<L, M, D>,
-  pathname: string
+  pathname: string,
+  options: BasePathOptions = {}
 ): string | null {
-  const segments = pathname.split('/').filter((segment) => segment !== '')
+  const inner = stripBasePath(pathname, options.basePath)
+  if (inner === null) return null
+  const segments = inner.split('/').filter((segment) => segment !== '')
   if (segments.length < 2) return null
 
   const localeAt = (segment: string): L | undefined =>
@@ -235,7 +280,7 @@ export function normalizeLocalePath<L extends string, M extends MessagesByLocale
   }
 
   if (count < 2 || last === undefined) return null
-  return `/${[last, ...segments.slice(count)].join('/')}`
+  return withBasePath(`/${[last, ...segments.slice(count)].join('/')}`, options.basePath)
 }
 
 /**
@@ -269,10 +314,15 @@ export function planLocaleRedirect<L extends string, M extends MessagesByLocale<
   // request to one bounce instead of two.
   const trimmed =
     options.trailingSlash === 'always' ? pathname : pathname.replace(/[/]+$/, '') || '/'
+  // Outside the base the app does not serve: leave alone.
+  const inner = stripBasePath(trimmed, options.basePath)
+  if (inner === null) return null
 
-  const target = decideRedirect(i18n, trimmed, acceptLanguage, options)
-  if (target !== null) return target
-  return trimmed === pathname ? null : withTrailingSlash(trimmed, options.trailingSlash)
+  const target = decideRedirect(i18n, inner, acceptLanguage, options)
+  if (target !== null) return withBasePath(target, options.basePath)
+  return trimmed === pathname
+    ? null
+    : withBasePath(withTrailingSlash(inner, options.trailingSlash), options.basePath)
 }
 
 function decideRedirect<L extends string, M extends MessagesByLocale<L>, D extends L = L>(
@@ -349,19 +399,23 @@ function withLanding<L extends string, M extends MessagesByLocale<L>, D extends 
 /**
  * Strips a leading locale segment, for code that needs the bare route. Matches
  * the way `planLocaleRedirect` reads the prefix, so `/EN/a` is `en` + `/a` in
- * both.
+ * both. Under a `basePath` the base is stripped first, so `path` never
+ * contains it.
  */
 export function stripLocale<L extends string, M extends MessagesByLocale<L>, D extends L = L>(
   i18n: I18n<L, M, D>,
-  pathname: string
+  pathname: string,
+  options: BasePathOptions = {}
 ): { locale: L; path: string } | null {
-  const first = pathname.split('/')[1] ?? ''
+  const inner = stripBasePath(pathname, options.basePath)
+  if (inner === null) return null
+  const first = inner.split('/')[1] ?? ''
   if (first === '') return null
   const declared = i18n.locales.find(
     (locale) => normalizeLocaleTag(locale) === normalizeLocaleTag(first)
   )
   if (declared === undefined) return null
-  const rest = pathname.slice(first.length + 1)
+  const rest = inner.slice(first.length + 1)
   return { locale: declared, path: rest === '' ? '/' : rest }
 }
 
@@ -378,9 +432,10 @@ export function resolveClientLocale<L extends string, M extends MessagesByLocale
   i18n: I18n<L, M, D>,
   pathname: string,
   languages?: readonly string[] | string | null,
-  options: NegotiateOptions = {}
+  options: NegotiateOptions & BasePathOptions = {}
 ): L {
-  const prefixed = stripLocale(i18n, pathname)
+  const inner = stripBasePath(pathname, options.basePath) ?? pathname
+  const prefixed = stripLocale(i18n, inner)
   if (prefixed !== null) return prefixed.locale
   if (languages === undefined) {
     languages = typeof navigator === 'undefined' ? null : navigator.languages.join(',')
@@ -388,7 +443,7 @@ export function resolveClientLocale<L extends string, M extends MessagesByLocale
   const header = typeof languages === 'string' || languages === null ? languages : languages.join(',')
   return negotiateLocale(i18n, header, options)
 }
-export type SwitchLocaleOptions = {
+export type SwitchLocaleOptions = BasePathOptions & {
   /** Match `trailingSlash` in `next.config`. */
   trailingSlash?: TrailingSlash
   /** Where a bare locale root should land, e.g. `/dashboard`. */
@@ -415,15 +470,19 @@ export function switchLocalePath<L extends string, M extends MessagesByLocale<L>
   locale: L,
   options: SwitchLocaleOptions = {}
 ): string {
-  const normalized = normalizeLocalePath(i18n, pathname) ?? pathname
+  // Outside the base the link target is unknowable; build it as if unbased.
+  const inner = stripBasePath(pathname, options.basePath)
+  const root = inner ?? pathname
+  const normalized = normalizeLocalePath(i18n, root) ?? root
   const stripped = stripLocale(i18n, normalized)
   const path = stripped === null ? normalized : stripped.path
   const landing = options.landingPath === undefined ? '' : normalizeLanding(options.landingPath)
   const rest = path === '/' ? '' : path.replace(/\/+$/, '')
-  if (options.strategy === 'as-needed' && locale === i18n.defaultLocale) {
-    return withTrailingSlash(rest === '' ? (landing === '' ? '/' : landing) : rest, options.trailingSlash)
-  }
-  return withTrailingSlash(`/${locale}${rest === '' ? landing : rest}`, options.trailingSlash)
+  const target =
+    options.strategy === 'as-needed' && locale === i18n.defaultLocale
+      ? withTrailingSlash(rest === '' ? (landing === '' ? '/' : landing) : rest, options.trailingSlash)
+      : withTrailingSlash(`/${locale}${rest === '' ? landing : rest}`, options.trailingSlash)
+  return inner === null ? target : withBasePath(target, options.basePath)
 }
 
 /**
@@ -494,7 +553,8 @@ export function hostForLocale<L extends string>(
  * negotiated locale, or null to stay (unknown host, subset locale, or already
  * home). Runs before path routing: it keeps the pathname untouched and lets
  * the target host's own middleware finish prefixing, so strategies may differ
- * per domain. The query string is the caller's to reattach.
+ * per domain. A base path rides along untouched, so a `/docs` app keeps it
+ * across hosts. The query string is the caller's to reattach.
  */
 export function planDomainRedirect<
   L extends string,

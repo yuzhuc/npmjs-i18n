@@ -94,3 +94,22 @@ test('bounceHtml emits a noindex refresh page', () => {
   assert.match(delayed, /content="1;url=\/x"/)
   assert.match(bounceHtml('/a"b'), /&quot;/)
 })
+
+test('localeRoutes lists routes under the base', () => {
+  assert.deepEqual(
+    localeRoutes(i18n, ['/', '/about'], { landingPath: '/dashboard', basePath: '/docs' }),
+    [
+      '/docs/en/dashboard',
+      '/docs/en/about',
+      '/docs/zh/dashboard',
+      '/docs/zh/about',
+      '/docs/ja/dashboard',
+      '/docs/ja/about',
+    ]
+  )
+  assert.deepEqual(localeRoutes(i18n, ['/'], { basePath: '/docs', strategy: 'as-needed' }), [
+    '/docs',
+    '/docs/zh',
+    '/docs/ja',
+  ])
+})

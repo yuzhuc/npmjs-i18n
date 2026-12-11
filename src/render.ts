@@ -30,6 +30,7 @@ import {
   negotiateLocale,
   normalizeLanding,
   readLocaleCookie,
+  withBasePath,
   withTrailingSlash,
   writeLocaleCookie,
   type RedirectOptions,
@@ -53,6 +54,11 @@ export type RenderOptions = {
    * params need one entry without a locale (e.g. `{}`) that the app adds itself.
    */
   strategy?: RedirectOptions['strategy']
+  /**
+   * Sub-path deployment (`basePath: '/docs'`). Routes are listed under it:
+   * `/docs/en/dashboard`. Params are unaffected: segments never see the base.
+   */
+  basePath?: string
 }
 
 export type RenderPlan<L extends string, Mode extends RenderMode = RenderMode> = {
@@ -112,7 +118,7 @@ export function localeRoutes<
         bareDefault && locale === i18n.defaultLocale
           ? suffix === '' ? '/' : suffix
           : `/${locale}${suffix}`
-      routes.push(withTrailingSlash(route, options.trailingSlash))
+      routes.push(withTrailingSlash(withBasePath(route, options.basePath), options.trailingSlash))
     }
   }
 

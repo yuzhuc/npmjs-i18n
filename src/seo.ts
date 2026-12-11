@@ -1,6 +1,7 @@
 import type { I18n, MessagesByLocale } from './core.js'
 import {
   hostForLocale,
+  normalizeBasePath,
   schemeOf,
   type LocaleDomain,
   type RedirectOptions,
@@ -93,6 +94,11 @@ export type DomainSeoOptions<L extends string> = {
    * strategy, or SEO advertises URLs that only redirect.
    */
   strategy?: RedirectOptions['strategy']
+  /**
+   * Sub-path deployment (`basePath: '/docs'`). Page URLs are built under it:
+   * `https://site.com/docs/zh/home`. Domain-routed hosts carry the same base.
+   */
+  basePath?: string
 }
 
 /**
@@ -109,17 +115,20 @@ function localePageUrl<L extends string>(
     domains?: readonly LocaleDomain<L>[]
     protocol?: string
     strategy?: RedirectOptions['strategy']
+    basePath?: string
     defaultLocale: L
   }
 ): string {
+  const base = normalizeBasePath(options.basePath)
+  const root = `${origin}${base}`
   const host = options.domains === undefined ? null : hostForLocale(locale, options.domains)
   if (host !== null) {
-    return `${schemeOf(options.protocol)}://${host}${normalizePath(path, options.trailingSlash)}`
+    return `${schemeOf(options.protocol)}://${host}${base}${normalizePath(path, options.trailingSlash)}`
   }
   if (options.strategy === 'as-needed' && locale === options.defaultLocale) {
-    return `${origin}${normalizePath(path, options.trailingSlash)}`
+    return `${root}${normalizePath(path, options.trailingSlash)}`
   }
-  return localeUrl(origin, locale, path, options.trailingSlash)
+  return localeUrl(root, locale, path, options.trailingSlash)
 }
 
 /**
@@ -156,6 +165,7 @@ export function generateAlternates<L extends string, M extends MessagesByLocale<
       domains: options.domains,
       protocol: options.protocol,
       strategy: options.strategy,
+      basePath: options.basePath,
       defaultLocale: i18n.defaultLocale,
     })
   const languages: Record<string, string> = {}
@@ -211,6 +221,9 @@ export function generateSitemap<L extends string, M extends MessagesByLocale<L>,
   } & DomainSeoOptions<L> = {}
 ): SitemapEntry[] {
   const origin = (options.baseUrl ?? '').replace(/\/$/, '')
+  // Relative image paths live in `public/`, which the framework serves under
+  // the base, so they resolve against the root, not the bare origin.
+  const root = `${origin}${normalizeBasePath(options.basePath)}`
   const entries: SitemapEntry[] = []
   const tag = (locale: L): string => options.hreflangMap?.[locale] ?? locale
   const defaultIndex = i18n.locales.indexOf(i18n.defaultLocale)
@@ -222,6 +235,7 @@ export function generateSitemap<L extends string, M extends MessagesByLocale<L>,
         domains: options.domains,
         protocol: options.protocol,
         strategy: options.strategy,
+        basePath: options.basePath,
         defaultLocale: i18n.defaultLocale,
       })
     )
@@ -237,7 +251,7 @@ export function generateSitemap<L extends string, M extends MessagesByLocale<L>,
         ...(route.priority === undefined ? {} : { priority: route.priority }),
         ...(route.images === undefined
           ? {}
-          : { images: route.images.map((image) => resolveUrl(origin, image)) }),
+          : { images: route.images.map((image) => resolveUrl(root, image)) }),
         alternates: { languages: { ...languages, 'x-default': urls[defaultIndex] } },
       })
     })
@@ -437,12 +451,18 @@ function ruleList(value: string | string[] | undefined): string[] {
 }
 
 export function generateRobots(
-  options: { baseUrl?: string; rules?: RobotsRules | RobotsRules[]; host?: string } = {}
+  options: {
+    baseUrl?: string
+    rules?: RobotsRules | RobotsRules[]
+    host?: string
+    basePath?: string
+  } = {}
 ): Robots {
   const baseUrl = (options.baseUrl ?? '').replace(/\/$/, '')
+  const root = `${baseUrl}${normalizeBasePath(options.basePath)}`
   return {
     rules: options.rules ?? { userAgent: '*', allow: '/' },
-    ...(baseUrl ? { sitemap: `${baseUrl}/sitemap.xml` } : {}),
+    ...(baseUrl ? { sitemap: `${root}/sitemap.xml` } : {}),
     ...(options.host === undefined ? {} : { host: options.host }),
   }
 }
@@ -524,6 +544,7 @@ export function buildPageMetadata<L extends string, M extends MessagesByLocale<L
   twitter: Record<string, unknown>
 } {
   const origin = (input.baseUrl ?? '').replace(/\/$/, '')
+  const root = `${origin}${normalizeBasePath(input.basePath)}`
   const resolved = i18n.resolveLocale(input.locale) as L
   const alternates = generateAlternates(i18n, input.path, {
     baseUrl: input.baseUrl,
@@ -533,11 +554,12 @@ export function buildPageMetadata<L extends string, M extends MessagesByLocale<L
     domains: input.domains,
     protocol: input.protocol,
     strategy: input.strategy,
+    basePath: input.basePath,
   })
   // The canonical URL *is* the page URL, on its own host when domain-routed.
   const url = alternates.canonical
   // Absolute and scheme-relative URLs pass through; the rest resolve against the site origin.
-  const imageUrl = input.image === undefined ? undefined : resolveUrl(origin, input.image.url)
+  const imageUrl = input.image === undefined ? undefined : resolveUrl(root, input.image.url)
 
   const shared = {
     ...(input.title === undefined ? {} : { title: input.title }),
@@ -594,7 +616,8 @@ export function createSeo<L extends string, M extends MessagesByLocale<L>, D ext
       hreflangMap?: HreflangMap<L>,
       domains?: readonly LocaleDomain<L>[],
       protocol?: string,
-      strategy?: RedirectOptions['strategy']
+      strategy?: RedirectOptions['strategy'],
+      basePath?: string
     ) =>
       generateSitemap(i18n, routes, {
         baseUrl,
@@ -603,6 +626,7 @@ export function createSeo<L extends string, M extends MessagesByLocale<L>, D ext
         domains,
         protocol,
         strategy,
+        basePath,
       }),
     splitSitemapRoutes: (routes: readonly SitemapRoute[], maxUrls?: number) =>
       splitSitemapRoutes(i18n, routes, maxUrls),
