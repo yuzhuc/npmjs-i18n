@@ -23,6 +23,12 @@ export declare function getI18nLocale<L extends string, M extends {
 export declare function getI18nLocaleOrNull<L extends string, M extends {
     readonly [K in L]: MessageTree;
 }, D extends L>(params: NextParams, i18n: I18n<L, M, D>, options?: ParamOptions): Promise<L | null>;
+export type NextLocaleOptions = {
+    cookie?: string;
+};
+export declare function localeFromRequest<L extends string, M extends {
+    readonly [K in L]: MessageTree;
+}, D extends L = L>(i18n: I18n<L, M, D>, request: Request, options?: NextLocaleOptions): L;
 export type LocaleMetadataOptions<L extends string, Dict> = ParamOptions & DomainSeoOptions<L> & {
     path: string;
     strict?: boolean;
@@ -46,6 +52,7 @@ export declare function localeMetadata<L extends string, M extends {
 }, D extends L>(i18n: I18n<L, M, D>, params: NextParams, options: LocaleMetadataOptions<L, M[D]>): Promise<Partial<ReturnType<typeof buildPageMetadata>>>;
 export type LocaleMiddlewareOptions = {
     landingPath?: string;
+    basePath?: string;
     cookie?: string;
     trailingSlash?: 'never' | 'always';
     ignore?: RegExp;

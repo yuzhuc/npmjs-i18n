@@ -1,6 +1,6 @@
 import { resolveLocaleParam } from './internal/params.js';
 import { localeParams } from './render.js';
-import { LOCALE_COOKIE, normalizeLocalePath, planDomainRedirect, planLocaleRedirect, readLocaleCookie, serializeLocaleCookie, stripLocale, } from './routing.js';
+import { LOCALE_COOKIE, negotiateLocale, normalizeLocalePath, planDomainRedirect, planLocaleRedirect, readLocaleCookie, serializeLocaleCookie, stripBasePath, stripLocale, } from './routing.js';
 import { buildPageMetadata, } from './seo.js';
 export function i18nStaticParams(i18n, options = {}) {
     return () => localeParams(i18n, options);
@@ -21,6 +21,12 @@ export async function getI18nLocale(params, i18n, options = {}) {
 export async function getI18nLocaleOrNull(params, i18n, options = {}) {
     const raw = await resolveLocaleParam(params, options.param ?? 'locale');
     return i18n.hasLocale(raw) ? raw : null;
+}
+export function localeFromRequest(i18n, request, options = {}) {
+    const cookie = options.cookie ?? LOCALE_COOKIE;
+    return negotiateLocale(i18n, request.headers.get('accept-language'), {
+        preference: readLocaleCookie(request.headers.get('cookie'), cookie),
+    });
 }
 export async function localeMetadata(i18n, params, options) {
     const raw = await resolveLocaleParam(params, options.param ?? 'locale');
@@ -45,6 +51,7 @@ export async function localeMetadata(i18n, params, options) {
         domains: options.domains,
         protocol: options.protocol,
         strategy: options.strategy,
+        basePath: options.basePath,
         title: strings?.title,
         description: strings?.description,
     });
@@ -56,7 +63,10 @@ export function createLocaleMiddleware(i18n, options = {}) {
     const status = options.status ?? 307;
     return function localeMiddleware(request) {
         const url = new URL(request.url);
-        if (ignore.test(url.pathname))
+        const inner = stripBasePath(url.pathname, options.basePath);
+        if (inner === null)
+            return;
+        if (ignore.test(inner))
             return;
         const acceptLanguage = request.headers.get('accept-language');
         const preference = readLocaleCookie(request.headers.get('cookie'), cookie);
@@ -71,6 +81,7 @@ export function createLocaleMiddleware(i18n, options = {}) {
         }
         const target = planLocaleRedirect(i18n, url.pathname, acceptLanguage, {
             preference,
+            basePath: options.basePath,
             landingPath: options.landingPath,
             trailingSlash: options.trailingSlash,
             strategy: options.strategy,
@@ -78,10 +89,10 @@ export function createLocaleMiddleware(i18n, options = {}) {
         if (target === null)
             return;
         const location = new URL(`${target}${url.search}`, url).toString();
-        const negotiated = stripLocale(i18n, url.pathname) === null &&
-            normalizeLocalePath(i18n, url.pathname) === null;
+        const negotiated = stripLocale(i18n, url.pathname, options) === null &&
+            normalizeLocalePath(i18n, url.pathname, options) === null;
         return redirect(location, status, options.setCookie !== false && negotiated
-            ? serializeLocaleCookie(stripLocale(i18n, target)?.locale ?? i18n.defaultLocale, {
+            ? serializeLocaleCookie(stripLocale(i18n, target, options)?.locale ?? i18n.defaultLocale, {
                 name: cookie,
                 secure: options.secure ?? url.protocol === 'https:',
             })

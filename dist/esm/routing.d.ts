@@ -11,21 +11,27 @@ export type NegotiateOptions = {
 };
 export declare function negotiateLocale<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, header: string | null | undefined, options?: NegotiateOptions): L;
 export type TrailingSlash = 'never' | 'always';
-export type RedirectOptions = NegotiateOptions & {
+export type BasePathOptions = {
+    basePath?: string;
+};
+export declare function normalizeBasePath(basePath: string | null | undefined): string;
+export declare function stripBasePath(pathname: string, basePath: string | null | undefined): string | null;
+export declare function withBasePath(pathname: string, basePath: string | null | undefined): string;
+export type RedirectOptions = NegotiateOptions & BasePathOptions & {
     strategy?: 'always' | 'as-needed';
     trailingSlash?: TrailingSlash;
     landingPath?: string;
 };
 export declare function withTrailingSlash(path: string, trailingSlash?: TrailingSlash): string;
-export declare function normalizeLocalePath<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string): string | null;
+export declare function normalizeLocalePath<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string, options?: BasePathOptions): string | null;
 export declare function planLocaleRedirect<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string, acceptLanguage: string | null | undefined, options?: RedirectOptions): string | null;
 export declare function normalizeLanding(path: string): string;
-export declare function stripLocale<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string): {
+export declare function stripLocale<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string, options?: BasePathOptions): {
     locale: L;
     path: string;
 } | null;
-export declare function resolveClientLocale<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string, languages?: readonly string[] | string | null, options?: NegotiateOptions): L;
-export type SwitchLocaleOptions = {
+export declare function resolveClientLocale<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string, languages?: readonly string[] | string | null, options?: NegotiateOptions & BasePathOptions): L;
+export type SwitchLocaleOptions = BasePathOptions & {
     trailingSlash?: TrailingSlash;
     landingPath?: string;
     strategy?: 'always' | 'as-needed';

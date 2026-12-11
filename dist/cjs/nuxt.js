@@ -93,7 +93,10 @@ function createLocaleServerMiddleware(i18n, options = {}) {
         const response = event.node?.res;
         const queryAt = url.indexOf('?');
         const pathname = queryAt === -1 ? url : url.slice(0, queryAt);
-        if (ignore.test(pathname))
+        const inner = (0, routing_js_1.stripBasePath)(pathname, options.basePath);
+        if (inner === null)
+            return;
+        if (ignore.test(inner))
             return;
         const headers = eventHeaders(event) ?? {};
         const acceptLanguage = headerValue(headers, 'accept-language');
@@ -110,15 +113,17 @@ function createLocaleServerMiddleware(i18n, options = {}) {
         }
         const target = (0, routing_js_1.planLocaleRedirect)(i18n, pathname, acceptLanguage, {
             preference,
+            basePath: options.basePath,
             landingPath: options.landingPath,
             trailingSlash: options.trailingSlash,
             strategy: options.strategy,
         });
         if (target === null)
             return;
-        const negotiated = (0, routing_js_1.stripLocale)(i18n, pathname) === null && (0, routing_js_1.normalizeLocalePath)(i18n, pathname) === null;
+        const negotiated = (0, routing_js_1.stripLocale)(i18n, pathname, options) === null &&
+            (0, routing_js_1.normalizeLocalePath)(i18n, pathname, options) === null;
         const setCookie = options.setCookie !== false && negotiated
-            ? (0, routing_js_1.serializeLocaleCookie)((0, routing_js_1.stripLocale)(i18n, target)?.locale ?? i18n.defaultLocale, {
+            ? (0, routing_js_1.serializeLocaleCookie)((0, routing_js_1.stripLocale)(i18n, target, options)?.locale ?? i18n.defaultLocale, {
                 name: cookie,
                 secure: options.secure ??
                     (raw.startsWith('https://') ||

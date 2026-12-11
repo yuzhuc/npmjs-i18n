@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.2.0（未发布）
+## 0.3.0
+- 路由/SEO：`basePath` 子路径部署全链路（`normalizeBasePath/stripBasePath/withBasePath` + 路由/中间件/SEO/prerender 透传；base 之外的路径放行，`ignore` 测 base 内路径）
+- Next：`localeFromRequest(i18n, request)` 从标准 Request 读本次请求的语言（cookie → `Accept-Language` → 默认语言，middleware/Route Handler/edge 可用）
+- 文档：Cache Components 下按语言打缓存键（`cacheTag(`i18n-${locale}`)`）的写法说明
+
+## 0.2.0
 
 - CLI：`init` 覆盖写之前默认备份现状到 `.backup/<时间戳>/`（仅当真要写盘时，全跳过不建；`--no-backup` 可关）；字典文件永远不覆盖（`--force` 也只覆盖模板）
 - CLI：`init` 读 `package.json` 探测框架（Next/Nuxt 优先于 React/Vue），把该框架的常用函数 re-export 进 `index.ts`；无 manifest 时回退通用版

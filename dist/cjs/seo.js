@@ -44,14 +44,16 @@ function localeUrl(origin, locale, path, trailingSlash) {
     return `${origin}/${locale}${tail}`;
 }
 function localePageUrl(origin, locale, path, options) {
+    const base = (0, routing_js_1.normalizeBasePath)(options.basePath);
+    const root = `${origin}${base}`;
     const host = options.domains === undefined ? null : (0, routing_js_1.hostForLocale)(locale, options.domains);
     if (host !== null) {
-        return `${(0, routing_js_1.schemeOf)(options.protocol)}://${host}${normalizePath(path, options.trailingSlash)}`;
+        return `${(0, routing_js_1.schemeOf)(options.protocol)}://${host}${base}${normalizePath(path, options.trailingSlash)}`;
     }
     if (options.strategy === 'as-needed' && locale === options.defaultLocale) {
-        return `${origin}${normalizePath(path, options.trailingSlash)}`;
+        return `${root}${normalizePath(path, options.trailingSlash)}`;
     }
-    return localeUrl(origin, locale, path, options.trailingSlash);
+    return localeUrl(root, locale, path, options.trailingSlash);
 }
 function generateAlternates(i18n, path, options = {}) {
     const origin = (options.baseUrl ?? '').replace(/\/$/, '');
@@ -60,6 +62,7 @@ function generateAlternates(i18n, path, options = {}) {
         domains: options.domains,
         protocol: options.protocol,
         strategy: options.strategy,
+        basePath: options.basePath,
         defaultLocale: i18n.defaultLocale,
     });
     const languages = {};
@@ -73,6 +76,7 @@ function generateAlternates(i18n, path, options = {}) {
 }
 function generateSitemap(i18n, routes, options = {}) {
     const origin = (options.baseUrl ?? '').replace(/\/$/, '');
+    const root = `${origin}${(0, routing_js_1.normalizeBasePath)(options.basePath)}`;
     const entries = [];
     const tag = (locale) => options.hreflangMap?.[locale] ?? locale;
     const defaultIndex = i18n.locales.indexOf(i18n.defaultLocale);
@@ -82,6 +86,7 @@ function generateSitemap(i18n, routes, options = {}) {
             domains: options.domains,
             protocol: options.protocol,
             strategy: options.strategy,
+            basePath: options.basePath,
             defaultLocale: i18n.defaultLocale,
         }));
         const languages = Object.fromEntries(i18n.locales.map((locale, index) => [tag(locale), urls[index]]));
@@ -93,7 +98,7 @@ function generateSitemap(i18n, routes, options = {}) {
                 ...(route.priority === undefined ? {} : { priority: route.priority }),
                 ...(route.images === undefined
                     ? {}
-                    : { images: route.images.map((image) => resolveUrl(origin, image)) }),
+                    : { images: route.images.map((image) => resolveUrl(root, image)) }),
                 alternates: { languages: { ...languages, 'x-default': urls[defaultIndex] } },
             });
         });
@@ -179,9 +184,10 @@ function ruleList(value) {
 }
 function generateRobots(options = {}) {
     const baseUrl = (options.baseUrl ?? '').replace(/\/$/, '');
+    const root = `${baseUrl}${(0, routing_js_1.normalizeBasePath)(options.basePath)}`;
     return {
         rules: options.rules ?? { userAgent: '*', allow: '/' },
-        ...(baseUrl ? { sitemap: `${baseUrl}/sitemap.xml` } : {}),
+        ...(baseUrl ? { sitemap: `${root}/sitemap.xml` } : {}),
         ...(options.host === undefined ? {} : { host: options.host }),
     };
 }
@@ -207,6 +213,7 @@ function serializeRobots(robots) {
 }
 function buildPageMetadata(i18n, input) {
     const origin = (input.baseUrl ?? '').replace(/\/$/, '');
+    const root = `${origin}${(0, routing_js_1.normalizeBasePath)(input.basePath)}`;
     const resolved = i18n.resolveLocale(input.locale);
     const alternates = generateAlternates(i18n, input.path, {
         baseUrl: input.baseUrl,
@@ -216,9 +223,10 @@ function buildPageMetadata(i18n, input) {
         domains: input.domains,
         protocol: input.protocol,
         strategy: input.strategy,
+        basePath: input.basePath,
     });
     const url = alternates.canonical;
-    const imageUrl = input.image === undefined ? undefined : resolveUrl(origin, input.image.url);
+    const imageUrl = input.image === undefined ? undefined : resolveUrl(root, input.image.url);
     const shared = {
         ...(input.title === undefined ? {} : { title: input.title }),
         ...(input.description === undefined ? {} : { description: input.description }),
@@ -247,13 +255,14 @@ function buildPageMetadata(i18n, input) {
 function createSeo(i18n) {
     return {
         generateAlternates: (path, baseUrl, options = {}) => generateAlternates(i18n, path, { ...options, baseUrl }),
-        generateSitemap: (routes, baseUrl, trailingSlash, hreflangMap, domains, protocol, strategy) => generateSitemap(i18n, routes, {
+        generateSitemap: (routes, baseUrl, trailingSlash, hreflangMap, domains, protocol, strategy, basePath) => generateSitemap(i18n, routes, {
             baseUrl,
             trailingSlash,
             hreflangMap,
             domains,
             protocol,
             strategy,
+            basePath,
         }),
         splitSitemapRoutes: (routes, maxUrls) => splitSitemapRoutes(i18n, routes, maxUrls),
         getOgLocale: (locale, map) => getOgLocale(i18n, locale, map),

@@ -1,4 +1,4 @@
-import { LOCALE_COOKIE, negotiateLocale, normalizeLocalePath, planDomainRedirect, planLocaleRedirect, readLocaleCookie, serializeLocaleCookie, stripLocale, } from './routing.js';
+import { LOCALE_COOKIE, negotiateLocale, normalizeLocalePath, planDomainRedirect, planLocaleRedirect, readLocaleCookie, serializeLocaleCookie, stripBasePath, stripLocale, } from './routing.js';
 import { createI18nPlugin } from './vue.js';
 export function headerValue(headers, name) {
     if (typeof headers.get === 'function') {
@@ -86,7 +86,10 @@ export function createLocaleServerMiddleware(i18n, options = {}) {
         const response = event.node?.res;
         const queryAt = url.indexOf('?');
         const pathname = queryAt === -1 ? url : url.slice(0, queryAt);
-        if (ignore.test(pathname))
+        const inner = stripBasePath(pathname, options.basePath);
+        if (inner === null)
+            return;
+        if (ignore.test(inner))
             return;
         const headers = eventHeaders(event) ?? {};
         const acceptLanguage = headerValue(headers, 'accept-language');
@@ -103,15 +106,17 @@ export function createLocaleServerMiddleware(i18n, options = {}) {
         }
         const target = planLocaleRedirect(i18n, pathname, acceptLanguage, {
             preference,
+            basePath: options.basePath,
             landingPath: options.landingPath,
             trailingSlash: options.trailingSlash,
             strategy: options.strategy,
         });
         if (target === null)
             return;
-        const negotiated = stripLocale(i18n, pathname) === null && normalizeLocalePath(i18n, pathname) === null;
+        const negotiated = stripLocale(i18n, pathname, options) === null &&
+            normalizeLocalePath(i18n, pathname, options) === null;
         const setCookie = options.setCookie !== false && negotiated
-            ? serializeLocaleCookie(stripLocale(i18n, target)?.locale ?? i18n.defaultLocale, {
+            ? serializeLocaleCookie(stripLocale(i18n, target, options)?.locale ?? i18n.defaultLocale, {
                 name: cookie,
                 secure: options.secure ??
                     (raw.startsWith('https://') ||

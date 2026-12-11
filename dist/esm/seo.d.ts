@@ -12,6 +12,7 @@ export type DomainSeoOptions<L extends string> = {
     domains?: readonly LocaleDomain<L>[];
     protocol?: string;
     strategy?: RedirectOptions['strategy'];
+    basePath?: string;
 };
 export declare function generateAlternates<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, path: string, options?: {
     baseUrl?: string;
@@ -83,6 +84,7 @@ export declare function generateRobots(options?: {
     baseUrl?: string;
     rules?: RobotsRules | RobotsRules[];
     host?: string;
+    basePath?: string;
 }): Robots;
 export declare function serializeRobots(robots: Robots): string;
 export type PageMetadataInput<L extends string> = {
@@ -116,7 +118,7 @@ export declare function createSeo<L extends string, M extends MessagesByLocale<L
         trailingSlash?: TrailingSlash;
         hreflangMap?: HreflangMap<L>;
     } & DomainSeoOptions<L>) => Alternates;
-    generateSitemap: (routes: readonly SitemapRoute[], baseUrl?: string, trailingSlash?: TrailingSlash, hreflangMap?: HreflangMap<L>, domains?: readonly LocaleDomain<L>[], protocol?: string, strategy?: RedirectOptions['strategy']) => SitemapEntry[];
+    generateSitemap: (routes: readonly SitemapRoute[], baseUrl?: string, trailingSlash?: TrailingSlash, hreflangMap?: HreflangMap<L>, domains?: readonly LocaleDomain<L>[], protocol?: string, strategy?: RedirectOptions['strategy'], basePath?: string) => SitemapEntry[];
     splitSitemapRoutes: (routes: readonly SitemapRoute[], maxUrls?: number) => SitemapRoute[][];
     getOgLocale: (locale: string, map?: OgLocaleMap<L>) => string;
     getOgLocaleAlternates: (locale: string, map?: OgLocaleMap<L>) => string[];

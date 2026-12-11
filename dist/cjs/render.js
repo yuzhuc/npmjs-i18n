@@ -24,7 +24,7 @@ function localeRoutes(i18n, paths, options = {}) {
             const route = bareDefault && locale === i18n.defaultLocale
                 ? suffix === '' ? '/' : suffix
                 : `/${locale}${suffix}`;
-            routes.push((0, routing_js_1.withTrailingSlash)(route, options.trailingSlash));
+            routes.push((0, routing_js_1.withTrailingSlash)((0, routing_js_1.withBasePath)(route, options.basePath), options.trailingSlash));
         }
     }
     return routes;

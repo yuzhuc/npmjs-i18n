@@ -79,6 +79,7 @@ export type LocaleMiddlewareEvent = {
 };
 export type LocaleServerMiddlewareOptions = {
     landingPath?: string;
+    basePath?: string;
     cookie?: string;
     trailingSlash?: 'never' | 'always';
     ignore?: RegExp;

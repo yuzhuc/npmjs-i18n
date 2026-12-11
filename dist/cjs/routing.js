@@ -3,6 +3,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.LOCALE_COOKIE = void 0;
 exports.parseAcceptLanguage = parseAcceptLanguage;
 exports.negotiateLocale = negotiateLocale;
+exports.normalizeBasePath = normalizeBasePath;
+exports.stripBasePath = stripBasePath;
+exports.withBasePath = withBasePath;
 exports.withTrailingSlash = withTrailingSlash;
 exports.normalizeLocalePath = normalizeLocalePath;
 exports.planLocaleRedirect = planLocaleRedirect;
@@ -102,13 +105,38 @@ function negotiateLocale(i18n, header, options = {}) {
     }
     return i18n.defaultLocale;
 }
+function normalizeBasePath(basePath) {
+    if (!basePath || basePath === '/')
+        return '';
+    const withSlash = basePath.startsWith('/') ? basePath : `/${basePath}`;
+    return withSlash.replace(/\/+$/, '');
+}
+function stripBasePath(pathname, basePath) {
+    const base = normalizeBasePath(basePath);
+    if (base === '')
+        return pathname;
+    if (pathname === base)
+        return '/';
+    if (pathname.startsWith(`${base}/`))
+        return pathname.slice(base.length);
+    return null;
+}
+function withBasePath(pathname, basePath) {
+    const base = normalizeBasePath(basePath);
+    if (base === '')
+        return pathname;
+    return pathname === '/' ? base : `${base}${pathname}`;
+}
 function withTrailingSlash(path, trailingSlash = 'never') {
     if (trailingSlash !== 'always')
         return path;
     return path.endsWith('/') ? path : `${path}/`;
 }
-function normalizeLocalePath(i18n, pathname) {
-    const segments = pathname.split('/').filter((segment) => segment !== '');
+function normalizeLocalePath(i18n, pathname, options = {}) {
+    const inner = stripBasePath(pathname, options.basePath);
+    if (inner === null)
+        return null;
+    const segments = inner.split('/').filter((segment) => segment !== '');
     if (segments.length < 2)
         return null;
     const localeAt = (segment) => i18n.locales.find((locale) => (0, core_js_1.normalizeLocaleTag)(locale) === (0, core_js_1.normalizeLocaleTag)(segment));
@@ -123,14 +151,19 @@ function normalizeLocalePath(i18n, pathname) {
     }
     if (count < 2 || last === undefined)
         return null;
-    return `/${[last, ...segments.slice(count)].join('/')}`;
+    return withBasePath(`/${[last, ...segments.slice(count)].join('/')}`, options.basePath);
 }
 function planLocaleRedirect(i18n, pathname, acceptLanguage, options = {}) {
     const trimmed = options.trailingSlash === 'always' ? pathname : pathname.replace(/[/]+$/, '') || '/';
-    const target = decideRedirect(i18n, trimmed, acceptLanguage, options);
+    const inner = stripBasePath(trimmed, options.basePath);
+    if (inner === null)
+        return null;
+    const target = decideRedirect(i18n, inner, acceptLanguage, options);
     if (target !== null)
-        return target;
-    return trimmed === pathname ? null : withTrailingSlash(trimmed, options.trailingSlash);
+        return withBasePath(target, options.basePath);
+    return trimmed === pathname
+        ? null
+        : withBasePath(withTrailingSlash(inner, options.trailingSlash), options.basePath);
 }
 function decideRedirect(i18n, pathname, acceptLanguage, options) {
     const landing = options.landingPath === undefined ? '' : normalizeLanding(options.landingPath);
@@ -175,18 +208,22 @@ function withLanding(i18n, pathname, landing) {
         return pathname;
     return i18n.locales.some((locale) => pathname === `/${locale}`) ? `${pathname}${landing}` : pathname;
 }
-function stripLocale(i18n, pathname) {
-    const first = pathname.split('/')[1] ?? '';
+function stripLocale(i18n, pathname, options = {}) {
+    const inner = stripBasePath(pathname, options.basePath);
+    if (inner === null)
+        return null;
+    const first = inner.split('/')[1] ?? '';
     if (first === '')
         return null;
     const declared = i18n.locales.find((locale) => (0, core_js_1.normalizeLocaleTag)(locale) === (0, core_js_1.normalizeLocaleTag)(first));
     if (declared === undefined)
         return null;
-    const rest = pathname.slice(first.length + 1);
+    const rest = inner.slice(first.length + 1);
     return { locale: declared, path: rest === '' ? '/' : rest };
 }
 function resolveClientLocale(i18n, pathname, languages, options = {}) {
-    const prefixed = stripLocale(i18n, pathname);
+    const inner = stripBasePath(pathname, options.basePath) ?? pathname;
+    const prefixed = stripLocale(i18n, inner);
     if (prefixed !== null)
         return prefixed.locale;
     if (languages === undefined) {
@@ -196,15 +233,17 @@ function resolveClientLocale(i18n, pathname, languages, options = {}) {
     return negotiateLocale(i18n, header, options);
 }
 function switchLocalePath(i18n, pathname, locale, options = {}) {
-    const normalized = normalizeLocalePath(i18n, pathname) ?? pathname;
+    const inner = stripBasePath(pathname, options.basePath);
+    const root = inner ?? pathname;
+    const normalized = normalizeLocalePath(i18n, root) ?? root;
     const stripped = stripLocale(i18n, normalized);
     const path = stripped === null ? normalized : stripped.path;
     const landing = options.landingPath === undefined ? '' : normalizeLanding(options.landingPath);
     const rest = path === '/' ? '' : path.replace(/\/+$/, '');
-    if (options.strategy === 'as-needed' && locale === i18n.defaultLocale) {
-        return withTrailingSlash(rest === '' ? (landing === '' ? '/' : landing) : rest, options.trailingSlash);
-    }
-    return withTrailingSlash(`/${locale}${rest === '' ? landing : rest}`, options.trailingSlash);
+    const target = options.strategy === 'as-needed' && locale === i18n.defaultLocale
+        ? withTrailingSlash(rest === '' ? (landing === '' ? '/' : landing) : rest, options.trailingSlash)
+        : withTrailingSlash(`/${locale}${rest === '' ? landing : rest}`, options.trailingSlash);
+    return inner === null ? target : withBasePath(target, options.basePath);
 }
 function normalizeHost(host) {
     const bare = host.trim().toLowerCase();

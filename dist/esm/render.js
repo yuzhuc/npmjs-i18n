@@ -1,4 +1,4 @@
-import { LOCALE_COOKIE, negotiateLocale, normalizeLanding, readLocaleCookie, withTrailingSlash, writeLocaleCookie, } from './routing.js';
+import { LOCALE_COOKIE, negotiateLocale, normalizeLanding, readLocaleCookie, withBasePath, withTrailingSlash, writeLocaleCookie, } from './routing.js';
 export function localeParams(i18n, options = {}) {
     const param = options.param ?? 'locale';
     return i18n.locales.map((locale) => ({ [param]: locale }));
@@ -13,7 +13,7 @@ export function localeRoutes(i18n, paths, options = {}) {
             const route = bareDefault && locale === i18n.defaultLocale
                 ? suffix === '' ? '/' : suffix
                 : `/${locale}${suffix}`;
-            routes.push(withTrailingSlash(route, options.trailingSlash));
+            routes.push(withTrailingSlash(withBasePath(route, options.basePath), options.trailingSlash));
         }
     }
     return routes;

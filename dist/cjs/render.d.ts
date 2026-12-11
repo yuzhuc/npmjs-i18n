@@ -8,6 +8,7 @@ export type RenderOptions = {
     landingPath?: string;
     trailingSlash?: TrailingSlash;
     strategy?: RedirectOptions['strategy'];
+    basePath?: string;
 };
 export type RenderPlan<L extends string, Mode extends RenderMode = RenderMode> = {
     mode: Mode;
