@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.4
+- CLI：README 新增 `Edit copy`（改文案规则：en 基准先行、占位符必传 values、`{count}` 例外、ok/缺值示例）与 `Use in pages`（按框架给翻译调用：服务端/客户端、命名空间、`Trans`、ICU；Next 另附 `localeMetadata` 一行）
+- CLI：README 的加语言扩成 ko 完整示例（三处改动 + 报错原文 + `ogLocaleMap` 可选 + 自动生效清单），以脚手架真实形状为准（`config.ts` 管列表、`index.ts` 管字典）
+- CLI：Next/Nuxt 接线指南新增跳转示例表（`/`、裸路径、重复前缀、大小写、语言根六行；静态版注明跳转载体）；静态指南各加一条托管 404 要求（缺失路径返回 `404.html`，禁止 SPA 全量回退 200）
+- CLI：两处文案修正——`localeParam` 字段说明不再提中间件（React/Vue 没有），Nuxt 指引"守卫和中间件对齐"改为"守卫和跳转对齐"（静态版没有中间件）
+
 ## 0.6.3
 - `vue/nuxt/render/routing`：读访客语言前先认 `window`——Node 21+ 自带全局 `navigator`（拿的是服务器系统语言），之前会漏进服务端谈判（中文系统上 `/` 跳 `/zh`），现在没 `window` 就按无访客处理、回默认语言
 - `vue`：路由守卫只在客户端注册——服务端本来也看不到请求头（谈判该走中间件），还顺手修了静态预渲染 `/` 被守卫 302 吃掉空壳的问题
