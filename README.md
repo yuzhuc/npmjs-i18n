@@ -18,7 +18,7 @@ npm i @yuzhuc/i18n
 | 入口 | 职责 |
 | --- | --- |
 | `@yuzhuc/i18n` | `defineI18n`、`t()`、locale 工具、消息校验 |
-| `@yuzhuc/i18n/render` | 各渲染模式：`createSsgPlan` / `createIsrPlan` / `createPprPlan` / `createRenderPlan` / `createLocaleStore` / `bounceHtml` |
+| `@yuzhuc/i18n/render` | 各渲染模式：`createSsgPlan` / `createIsrPlan` / `createPprPlan` / `createRenderPlan` / `createLocaleStore` / `bounceHtml` / `rootRedirectScript` |
 | `@yuzhuc/i18n/ssr` | 请求级隔离 `createI18nRuntime`（Node，依赖 `node:async_hooks`） |
 | `@yuzhuc/i18n/next` | `getI18n` / `getI18nLocale` / `i18nStaticParams` / `localeMetadata` |
 | `@yuzhuc/i18n/react` | `I18nProvider`、`useTranslations`、`useFormatter`、`useTrans` |
@@ -310,7 +310,7 @@ export const ogLocaleMap = { zh: 'zh_CN', 'zh-Hant': 'zh_TW' }
 import {
   createSsgPlan, createIsrPlan, createPprPlan,
   createRenderPlan, createLocaleStore,
-  localeParams, localeRoutes, staticLocale,
+  localeParams, localeRoutes, staticLocale, rootRedirectScript,
 } from '@yuzhuc/i18n/render'
 
 const plan = createSsgPlan(i18n, { paths: ['/', '/about'], landingPath: '/dashboard' })

@@ -28,6 +28,7 @@ import type {
 import {
   LOCALE_COOKIE,
   negotiateLocale,
+  normalizeBasePath,
   normalizeLanding,
   readLocaleCookie,
   withBasePath,
@@ -177,6 +178,83 @@ export function bounceHtml(target: string, options: BounceHtmlOptions = {}): str
     '',
   ].join('\n')
 }
+
+export type RootRedirectScriptOptions = {
+  /** Where a bare locale root should land, e.g. `/dashboard`. */
+  landingPath?: string
+  /** Cookie that stores the visitor's choice. Defaults to `NEXT_LOCALE`. */
+  cookie?: string
+  /**
+   * `as-needed` serves the default locale without a prefix, so its target is
+   * the bare landing path.
+   */
+  strategy?: RedirectOptions['strategy']
+  /** Path prefix the app is served under, e.g. `/docs`. */
+  basePath?: string
+}
+
+/**
+ * A blocking script for the `/` shell of a static export: cookie, then
+ * browser languages, then the default locale, `location.replace` before
+ * first paint. Render it ahead of any visible content, keep the link for
+ * no-JS, and visitors never see the shell:
+ *
+ * ```tsx
+ * // Next.js: a server component, no client JS needed.
+ * <script dangerouslySetInnerHTML={{ __html: rootRedirectScript(i18n, { landingPath }) }} />
+ * ```
+ *
+ * ```ts
+ * // Nuxt: useHead renders it into <head> by default.
+ * useHead({ script: [{ innerHTML: rootRedirectScript(i18n, { landingPath }) }] })
+ * ```
+ *
+ * The matching is prefix-only (exact tag, then the first same-language
+ * locale): enough for a fast path, while the hydrated page keeps full
+ * `planLocaleRedirect` semantics for exotic tags. Needs `unsafe-inline` for
+ * scripts; without it nothing runs and the link is the way through. Safe to
+ * inline: every interpolated value escapes `<`, so no config value can
+ * break out of the script element. Targets are slashless.
+ */
+export function rootRedirectScript(
+  input: { readonly locales: readonly string[]; readonly defaultLocale: string },
+  options: RootRedirectScriptOptions = {}
+): string {
+  // JSON first (quoting), then `<` (no `</script>` breakout via config values).
+  const json = (value: string): string => JSON.stringify(value).replace(/</g, '\\u003c')
+  const landing = options.landingPath === undefined ? '' : normalizeLanding(options.landingPath)
+  const base = normalizeBasePath(options.basePath)
+  const head =
+    'var L=[' + input.locales.map(json).join(',') + '],' +
+    'D=' + json(input.defaultLocale) + ',' +
+    'P=' + json(landing) + ',' +
+    'C=' + json(options.cookie ?? LOCALE_COOKIE) + ',' +
+    'B=' + json(base) + ',' +
+    'A=' + (options.strategy === 'as-needed' ? 'true' : 'false') + ';'
+  return (
+    'try{(function(){' +
+    head +
+    'function nn(s){return String(s).toLowerCase().replace(/_/g,"-")}' +
+    'function ex(v){v=nn(v);for(var i=0;i<L.length;i++){if(nn(L[i])===v)return L[i]}return null}' +
+    'function px(v){var b=nn(v).split("-")[0];for(var j=0;j<L.length;j++){if(nn(L[j]).split("-")[0]===b)return L[j]}return null}' +
+    'var ck=null,parts=document.cookie.split(";");' +
+    'for(var p=0;p<parts.length;p++){' +
+    'var e=parts[p].indexOf("=");if(e<0){continue}' +
+    'if(parts[p].slice(0,e).trim()!==C){continue}' +
+    'var v=parts[p].slice(e+1).trim();' +
+    'try{ck=decodeURIComponent(v)}catch(x){ck=v}break}' +
+    'var loc=ck?(ex(ck)||px(ck)):null;' +
+    'if(!loc){var ls=(navigator.languages&&navigator.languages.length)?navigator.languages:[navigator.language||""];' +
+    'for(var k=0;k<ls.length&&!loc;k++){var t=ls[k]||"";if(!t){continue}' +
+    'loc=ex(t)||px(t)}}' +
+    'if(!loc){loc=D}' +
+    'var path=(A&&loc===D)?(P||"/"):("/"+loc+P);' +
+    'var tgt=(path==="/")?(B||"/"):(B+path);' +
+    'location.replace(tgt+location.search)' +
+    '})()}catch(e){}'
+  )
+}
+
 export function createRenderPlan<
   L extends string,
   M extends { readonly [K in L]: MessageTree },

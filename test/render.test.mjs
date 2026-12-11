@@ -1,13 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import vm from 'node:vm'
 import { defineI18n } from '../dist/esm/core.js'
 import {
   bounceHtml,
   createRenderPlan,
   localeParams,
   localeRoutes,
+  rootRedirectScript,
   staticLocale,
 } from '../dist/esm/render.js'
+import { planLocaleRedirect } from '../dist/esm/routing.js'
 
 const i18n = defineI18n({
   locales: ['en', 'zh', 'ja'],
@@ -112,4 +115,64 @@ test('localeRoutes lists routes under the base', () => {
     '/docs/zh',
     '/docs/ja',
   ])
+})
+
+
+// --- rootRedirectScript -------------------------------------------------
+
+function runRedirect(source, { cookie = '', languages, language = '', search = '' } = {}) {
+  let replaced = null
+  const sandbox = {
+    document: { cookie },
+    navigator: languages === undefined ? { language } : { languages, language },
+    location: { search, replace: (url) => { replaced = url } },
+  }
+  vm.createContext(sandbox)
+  vm.runInContext(source, sandbox)
+  return replaced
+}
+
+test('rootRedirectScript negotiates cookie, browser, default', () => {
+  const shell = rootRedirectScript(i18n, { landingPath: '/dashboard' })
+  assert.equal(runRedirect(shell, { cookie: 'NEXT_LOCALE=zh' }), '/zh/dashboard')
+  assert.equal(runRedirect(shell, { cookie: 'a=1; NEXT_LOCALE=JA; b=2' }), '/ja/dashboard')
+  assert.equal(runRedirect(shell, { cookie: 'NEXT_LOCALE=fr', languages: ['zh'] }), '/zh/dashboard')
+  assert.equal(runRedirect(shell, { cookie: 'NEXT_LOCALE=%', languages: ['zh'] }), '/zh/dashboard')
+  assert.equal(runRedirect(shell, { languages: ['zh'] }), '/zh/dashboard')
+  assert.equal(runRedirect(shell, { languages: ['en-US'] }), '/en/dashboard')
+  assert.equal(runRedirect(shell, { languages: ['fr-FR', 'ja-JP'] }), '/ja/dashboard')
+  assert.equal(runRedirect(shell, { languages: [] }), '/en/dashboard')
+  assert.equal(runRedirect(shell, { language: 'zh-TW' }), '/zh/dashboard')
+  assert.equal(runRedirect(shell, { languages: ['zh'], search: '?utm=x' }), '/zh/dashboard?utm=x')
+})
+
+test('rootRedirectScript agrees with planLocaleRedirect on realistic input', () => {
+  const shell = rootRedirectScript(i18n, { landingPath: '/dashboard' })
+  const cookies = [null, 'en', 'zh', 'EN', 'fr', 'zh-TW']
+  const lists = [[], ['en'], ['zh'], ['en-US'], ['zh-CN', 'en'], ['fr', 'ja'], ['ja-JP', 'en-US']]
+  for (const preference of cookies) {
+    for (const languages of lists) {
+      const expected = planLocaleRedirect(i18n, '/', languages.join(','), { preference, landingPath: '/dashboard' })
+      const got = runRedirect(shell, { cookie: preference === null ? '' : 'NEXT_LOCALE=' + preference, languages })
+      assert.equal(got, expected, 'cookie=' + preference + ' langs=' + languages)
+    }
+  }
+})
+
+test('rootRedirectScript honors as-needed, basePath and escaping', () => {
+  const bare = rootRedirectScript(i18n, { landingPath: '/dashboard', strategy: 'as-needed' })
+  assert.equal(runRedirect(bare, { languages: ['en'] }), '/dashboard')
+  assert.equal(runRedirect(bare, { languages: ['zh'] }), '/zh/dashboard')
+  const bareRoot = rootRedirectScript(i18n, { strategy: 'as-needed' })
+  assert.equal(runRedirect(bareRoot, { languages: ['en'] }), '/')
+  const based = rootRedirectScript(i18n, { landingPath: '/dashboard', basePath: '/docs' })
+  assert.equal(runRedirect(based, { languages: ['zh'] }), '/docs/zh/dashboard')
+  const brk = '</scr' + 'ipt>'
+  const evil = rootRedirectScript(
+    { locales: ['en' + brk + '<script>alert(1)' + brk, 'zh'], defaultLocale: 'en' },
+    { landingPath: '/x' + brk }
+  )
+  assert.doesNotMatch(evil, /<\/script/i)
+  assert.ok(!evil.includes('<!--'))
+  assert.equal(runRedirect(evil, { languages: ['zh'] }), '/zh/x' + brk)
 })

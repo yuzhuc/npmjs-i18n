@@ -18,7 +18,7 @@ npm i @yuzhuc/i18n
 | Entry | Responsibility |
 | --- | --- |
 | `@yuzhuc/i18n` | `defineI18n`, `t()`, locale utilities, message checks |
-| `@yuzhuc/i18n/render` | Render modes: `createSsgPlan` / `createIsrPlan` / `createPprPlan` / `createRenderPlan` / `createLocaleStore` / `bounceHtml` |
+| `@yuzhuc/i18n/render` | Render modes: `createSsgPlan` / `createIsrPlan` / `createPprPlan` / `createRenderPlan` / `createLocaleStore` / `bounceHtml` / `rootRedirectScript` |
 | `@yuzhuc/i18n/ssr` | Request-scoped `createI18nRuntime` (Node, needs `node:async_hooks`) |
 | `@yuzhuc/i18n/next` | `getI18n` / `getI18nLocale` / `i18nStaticParams` / `localeMetadata` |
 | `@yuzhuc/i18n/react` | `I18nProvider`, `useTranslations`, `useFormatter`, `useTrans` |
@@ -311,7 +311,7 @@ Every mode lives in `/render`, sharing one implementation:
 import {
   createSsgPlan, createIsrPlan, createPprPlan,
   createRenderPlan, createLocaleStore,
-  localeParams, localeRoutes, staticLocale,
+  localeParams, localeRoutes, staticLocale, rootRedirectScript,
 } from '@yuzhuc/i18n/render'
 
 const plan = createSsgPlan(i18n, { paths: ['/', '/about'], landingPath: '/dashboard' })
