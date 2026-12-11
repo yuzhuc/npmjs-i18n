@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+- CLI：去掉 `proxy.ts` 生成（Next 中间件照包 README 手写 4 行）
+- CLI：README 按框架出两套内容（next/nuxt 互不串味；未知框架给全菜单），新增 `README_zh.md` 中文版
+- CLI：README 新增 `config.ts` 全字段表（自带 4 + 可加 5）、`format`/`ssr` 分组、core 全名单、nuxt 专属 `head.ts extra` 字段表
+
 ## 0.3.2
 - CLI：Nuxt 多生成 `head.ts`（自包含最小版 `useLocalePageMeta`，app 配置走 `extra` 参数），`index.ts` 为 Nuxt 加一行 re-export
 - CLI：Next 多生成 `proxy.ts`（`src/` 布局进 `src/proxy.ts`）；与 Nuxt 插件一样永不覆盖

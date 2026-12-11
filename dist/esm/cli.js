@@ -11,7 +11,7 @@ function usage() {
         '       yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]',
         '       yuc-i18n keys [dir] [--source <dir>] [--default <locale>]',
         '',
-        '  init     scaffold config.ts, index.ts, README.md and empty dictionaries',
+        '  init     scaffold config.ts, index.ts, READMEs and empty dictionaries',
         '  check    report missing keys and placeholder drift (exit 1 on problems)',
         '  sync     fill missing keys from the default locale (preview unless --write)',
         '  pseudo   scaffold an accented pseudo locale for screenshot passes',
@@ -96,59 +96,259 @@ function indexTs(framework) {
     return lines.join('\n');
 }
 const EMPTY_DICT = '{}\n';
-const README_MD = [
-    '# i18n',
-    '',
-    'Scaffolded by `yuc-i18n init`. Everything imports from `./index.ts`, so adding',
-    'a locale or swapping a helper touches one directory.',
-    '',
-    '## Layout',
-    '',
-    '| File | What lives here |',
-    '| --- | --- |',
-    '| `config.ts` | `locales`, `defaultLocale`, `displayNames` \u2014 the source of truth for languages |',
-    '| `index.ts` | the `i18n` instance plus framework helpers, re-exported in one place |',
-    '| `dictionaries/*.json` | one file per locale; keys must match exactly |',
-    '| `../plugins/i18n.ts` | Nuxt only: the plugin that installs `i18n` for pages |',
-    '| `head.ts` | Nuxt only: `useLocalePageMeta(path, title, description)` |',
-    '| `../proxy.ts` | Next.js only: locale negotiation and redirects for server rendering |',
-    '',
-    '## Import from here',
-    '',
-    'The packages this module draws from. `index.ts` re-exports your framework\'s',
-    'subset; re-export more from the same entries as the app grows:',
-    '',
-    '- `./config.js` \u2014 `locales`, `Locale`, `defaultLocale`, `displayNames`',
-    '- `@yuzhuc/i18n` \u2014 `defineI18n`, `getLocaleDirection`, locale utilities',
-    '- `@yuzhuc/i18n/seo` \u2014 `buildPageMetadata`, `generateAlternates`, `generateRobots`, `generateSitemap`, `getBaseUrl`, `generateWebsiteJsonLd`, `getOgLocale`, `getOgLocaleAlternates`, `serializeJsonLd`, `serializeRobots`, `serializeSitemap` (`getMetadataBase` for Next.js metadata)',
-    '- `@yuzhuc/i18n/routing` \u2014 `LOCALE_COOKIE`, `negotiateLocale`, `normalizeLocalePath`, `planLocaleRedirect`, `readLocaleCookie`, `resolveClientLocale`, `stripLocale`, `switchLocalePath`, `writeLocaleCookie`',
-    '- `@yuzhuc/i18n/next` \u2014 `createLocaleMiddleware`, `getI18n`, `getI18nLocale`, `getI18nLocaleOrNull`, `i18nStaticParams`, `localeMetadata`',
-    '- `@yuzhuc/i18n/nuxt` \u2014 `createLocaleServerMiddleware`, `createNuxtI18nPlugin`',
-    '- `@yuzhuc/i18n/react` \u2014 `I18nProvider`, `TransFromContext`, `useI18n`, `useLocale`, `useLocaleStore`, `useTranslations`; `@yuzhuc/i18n/react-trans` adds `Trans`, `createTrans`',
-    '- `@yuzhuc/i18n/vue` \u2014 `Trans`, `createI18nPlugin`, `useFormatter`, `useI18n`, `useLocale`, `useTranslations`',
-    '- `@yuzhuc/i18n/head` \u2014 `localeHead` (title/meta/link/script objects for `useHead()`)',
-    '- `@yuzhuc/i18n/render` \u2014 render-mode plans and `createLocaleStore`',
-    '',
-    '## Add a language',
-    '',
-    '1. Add the code to `locales` in `config.ts`, import its dictionary in `index.ts` and pass it to `messages`.',
-    '2. Copy `dictionaries/en.json` to `dictionaries/<code>.json` and translate it (keys must match `en.json` exactly).',
-    '3. Run `yuc-i18n check` to verify keys and placeholders.',
-    '',
-    'As the app grows, centralize app-owned values in `config.ts` (`landingPath`,',
-    '`localeParam`, `ogLocaleMap`, `siteName`, \u2026) and pass them into `useLocalePageMeta`',
-    '(Nuxt, via `extra`) or `buildPageMetadata` (Next.js).',
-    '',
-    '## Commands',
-    '',
-    '- `yuc-i18n check` \u2014 missing keys, surplus keys, placeholder drift (CI-ready)',
-    '- `yuc-i18n sync --write` \u2014 backfill missing keys from the default locale',
-    '- `yuc-i18n pseudo --write` \u2014 scaffold an accented pseudo locale for screenshot passes',
-    '- `yuc-i18n keys --source <dir>` \u2014 keys referenced by `t()` calls but missing from dictionaries',
-    '',
-    'Full docs: the `@yuzhuc/i18n` package README.',
-    '',
-].join('\n');
+const README_GROUPS = {
+    config: {
+        source: './config.js',
+        names: '`locales`, `Locale`, `defaultLocale`, `displayNames`',
+        en: 'your project owns this file',
+        zh: '这个文件归你的项目所有',
+    },
+    core: {
+        source: '@yuzhuc/i18n',
+        names: '`buildTranslator`, `createLocaleLoader`, `createLocaleSwitch`, `defineI18n`, `defineLazyI18n`, `flattenKeys`, `formatMessage`, `getLocaleDirection`, `isMessageTree`, `isRTL`, `looksLikeIcu`, `makeLocaleResolver`, `missingKeysIn`, `normalizeLocaleTag`, `placeholderMismatches`, `placeholdersIn`, `pseudoLocalize`, `renderIcu`, `renderMessage`, `resolveMessage`, `resolveNode`, `rtlLocales`, `selectPluralForm`',
+        en: 'instance, lazy loading, lookup and ICU helpers',
+        zh: '实例、懒加载、查找与 ICU 工具',
+    },
+    next: {
+        source: '@yuzhuc/i18n/next',
+        names: '`createLocaleMiddleware`, `getI18n`, `getI18nLocale`, `getI18nLocaleOrNull`, `i18nStaticParams`, `localeMetadata`',
+        en: 'static params, request locale, metadata, middleware',
+        zh: '静态参数、请求语言、metadata、中间件',
+    },
+    nuxt: {
+        source: '@yuzhuc/i18n/nuxt',
+        names: '`createLocaleServerMiddleware`, `createNuxtI18nPlugin`',
+        en: 'server middleware and the plugin factory',
+        zh: '服务端中间件与插件工厂',
+    },
+    react: {
+        source: '@yuzhuc/i18n/react',
+        names: '`I18nProvider`, `TransFromContext`, `useDictionary`, `useFormatter`, `useI18n`, `useLazyLocale`, `useLocale`, `useLocaleStore`, `useTrans`, `useTranslations`, `useTranslator`',
+        en: 'provider, hooks and context helpers',
+        zh: 'provider、hooks 与 context 工具',
+    },
+    'react-trans': {
+        source: '@yuzhuc/i18n/react-trans',
+        names: '`Trans`, `createTrans`',
+        en: 'rich-text <Trans>',
+        zh: '富文本 <Trans>',
+    },
+    vue: {
+        source: '@yuzhuc/i18n/vue',
+        names: '`Trans`, `createI18nPlugin`, `useFormatter`, `useI18n`, `useLazyLocale`, `useLocale`, `useSetLocale`, `useTranslations`',
+        en: 'plugin, hooks and <Trans>',
+        zh: '插件、hooks 与 <Trans>',
+    },
+    head: {
+        source: '@yuzhuc/i18n/head',
+        names: '`localeHead`',
+        en: 'head objects for useHead()',
+        zh: '直接喂给 useHead() 的 head 对象',
+    },
+    seo: {
+        source: '@yuzhuc/i18n/seo',
+        names: '`buildPageMetadata`, `generateAlternates`, `generateRobots`, `generateSitemap`, `getBaseUrl`, `generateWebsiteJsonLd`, `getMetadataBase`, `getOgLocale`, `getOgLocaleAlternates`, `serializeJsonLd`, `serializeRobots`, `serializeSitemap`',
+        en: 'hreflang, sitemap, robots, Open Graph, JSON-LD',
+        zh: 'hreflang、sitemap、robots、Open Graph、JSON-LD',
+    },
+    routing: {
+        source: '@yuzhuc/i18n/routing',
+        names: '`LOCALE_COOKIE`, `negotiateLocale`, `normalizeLocalePath`, `planLocaleRedirect`, `readLocaleCookie`, `resolveClientLocale`, `stripLocale`, `switchLocalePath`, `writeLocaleCookie`',
+        en: 'negotiation, redirects, switching, cookies',
+        zh: '协商、重定向、切换、cookies',
+    },
+    format: {
+        source: '@yuzhuc/i18n/format',
+        names: '`createFormatter`, `formatCompactNumber`, `formatCurrency`, `formatDate`, `formatDateTime`, `formatDuration`, `formatList`, `formatLocaleName`, `formatNumber`, `formatRelativeDate`, `formatTime`',
+        en: 'dates, times, numbers, lists, durations, language names',
+        zh: '日期、时间、数字、列表、时长、语言名',
+    },
+    ssr: {
+        source: '@yuzhuc/i18n/ssr',
+        names: '`assertLocaleParam`, `createI18nRuntime`, `resolveLocaleParam`',
+        en: 'Node-only request scope and route-param guards',
+        zh: 'Node 专用的请求级 scope 与路由参数守卫',
+    },
+    render: {
+        source: '@yuzhuc/i18n/render',
+        names: '`bounceHtml`, `createIsrPlan`, `createLocaleStore`, `createPprPlan`, `createRenderPlan`, `createSsgPlan`, `localeParams`, `localeRoutes`, `staticLocale`',
+        en: 'SSG/ISR/PPR plans and a framework-free locale store',
+        zh: 'SSG/ISR/PPR 方案与无框架 locale store',
+    },
+};
+const README_ENTRIES = {
+    next: ['config', 'core', 'next', 'react', 'react-trans', 'seo', 'routing', 'format', 'ssr', 'render'],
+    nuxt: ['config', 'core', 'nuxt', 'vue', 'head', 'seo', 'routing', 'format', 'ssr', 'render'],
+    react: ['config', 'core', 'react', 'react-trans', 'seo', 'routing', 'format', 'render'],
+    vue: ['config', 'core', 'vue', 'head', 'seo', 'routing', 'format', 'render'],
+    generic: ['config', 'core', 'next', 'nuxt', 'react', 'react-trans', 'vue', 'head', 'seo', 'routing', 'format', 'ssr', 'render'],
+};
+function configFieldsMd(lang) {
+    if (lang === 'en') {
+        return [
+            '## config.ts fields',
+            '',
+            'Every language-level decision lives in `config.ts`. The template ships the',
+            'first four; add the rest as the app grows:',
+            '',
+            '| Field | In template? | What for |',
+            '| --- | --- |',
+            '| `locales` | yes | language codes; drives negotiation, sitemap, hreflang |',
+            '| `Locale` | yes | union type of `locales` |',
+            '| `defaultLocale` | yes | fallback language |',
+            '| `displayNames` | yes | native/english names for language switchers |',
+            '| `localeParam` | no | route segment name, so pages and middleware agree |',
+            '| `landingPath` | no | where a locale root redirects when every page sits under a sub-path |',
+            '| `ogLocaleMap` | no | `og:locale` values (`en_US`…); falls back to the code |',
+            '| `siteName` | no | site name for titles and JSON-LD |',
+            '| `baseUrl` / `useBaseUrl()` | no | canonical origin (Next: env var; Nuxt: `useRuntimeConfig().public.siteUrl` via `getBaseUrl`) |',
+            '',
+        ];
+    }
+    return [
+        '## config.ts 字段',
+        '',
+        '所有语言级决策都放 `config.ts`。模板自带前四个，其余按需加：',
+        '',
+        '| 字段 | 模板自带？ | 用途 |',
+        '| --- | --- |',
+        '| `locales` | 是 | 语言 code；驱动协商、sitemap、hreflang |',
+        '| `Locale` | 是 | `locales` 的联合类型 |',
+        '| `defaultLocale` | 是 | 兜底语言 |',
+        '| `displayNames` | 是 | 语言切换器用的本地名/英文名 |',
+        '| `localeParam` | 否 | 路由段名，让页面和中间件对上 |',
+        '| `landingPath` | 否 | 页面全在子路径下时，语言根往哪跳 |',
+        '| `ogLocaleMap` | 否 | `og:locale` 值（`en_US`…），不写回退 code |',
+        '| `siteName` | 否 | 站名，给标题和 JSON-LD 用 |',
+        '| `baseUrl` / `useBaseUrl()` | 否 | canonical 域名（Next：环境变量；Nuxt：`useRuntimeConfig().public.siteUrl` 经 `getBaseUrl`） |',
+        '',
+    ];
+}
+function headExtraMd(lang) {
+    const fields = '`baseUrl`, `siteName`, `image`, `type`, `ogLocaleMap`, `hreflangMap`, `trailingSlash`, `noIndex`, `website`, `jsonLd`, `domains`, `protocol`, `strategy`, `basePath`';
+    if (lang === 'en') {
+        return [
+            '## head.ts extra',
+            '',
+            '`useLocalePageMeta(path, title, description, extra)` — everything else goes in',
+            `\`extra\`, all optional: ${fields}.`,
+            '',
+        ];
+    }
+    return [
+        '## head.ts extra',
+        '',
+        `\`useLocalePageMeta(path, title, description, extra)\`——其余全走 \`extra\`，全可选：${fields}。`,
+        '',
+    ];
+}
+function readmeMd(framework, lang) {
+    const entries = README_ENTRIES[framework ?? 'generic'];
+    const en = lang === 'en';
+    const edition = framework === undefined ? '' : en ? ` for **${framework}**` : `（**${framework}** 专版）`;
+    const lines = [
+        '# i18n',
+        '',
+        ...(en
+            ? [
+                `Scaffolded by \`yuc-i18n init\`${edition}. Everything imports from \`./index.ts\`, so adding`,
+                'a locale or swapping a helper touches one directory.',
+                '',
+                'Chinese version: `README_zh.md`.',
+            ]
+            : [
+                `由 \`yuc-i18n init\` 生成${edition}。所有东西都从 \`./index.ts\` 导入，所以加语言或换 helper 只动一个目录。`,
+                '',
+                'English version: `README.md`.',
+            ]),
+        '',
+        en ? '## Layout' : '## 布局',
+        '',
+        ...(en
+            ? [
+                '| File | What lives here |',
+                '| --- | --- |',
+                '| `config.ts` | `locales`, `defaultLocale`, `displayNames` — the source of truth for languages |',
+                '| `index.ts` | the `i18n` instance plus framework helpers, re-exported in one place |',
+                '| `dictionaries/*.json` | one file per locale; keys must match exactly |',
+            ]
+            : [
+                '| 文件 | 内容 |',
+                '| --- | --- |',
+                '| `config.ts` | `locales`、`defaultLocale`、`displayNames`——语言的唯一真相源 |',
+                '| `index.ts` | `i18n` 实例 + 框架 helper 的统一再出口 |',
+                '| `dictionaries/*.json` | 每个语言一个文件，key 必须完全一致 |',
+            ]),
+        ...(framework === 'nuxt'
+            ? en
+                ? [
+                    '| `head.ts` | `useLocalePageMeta(path, title, description, extra)` — page head for Nuxt |',
+                    '| `../plugins/i18n.ts` | the plugin that installs `i18n` for pages |',
+                ]
+                : [
+                    '| `head.ts` | `useLocalePageMeta(path, title, description, extra)`——Nuxt 页面 head |',
+                    '| `../plugins/i18n.ts` | 给页面安装 `i18n` 的插件 |',
+                ]
+            : []),
+        '',
+        en ? '## Import from here' : '## 从这里导入',
+        '',
+        ...(en
+            ? [
+                'The packages this module draws from. `index.ts` re-exports your framework\u2019s',
+                'subset; re-export more from the same entries as the app grows:',
+            ]
+            : ['本模块引用的包。`index.ts` 再导出了你框架的子集；app 变大后从同一入口多导即可：']),
+        '',
+        ...entries.map((key) => {
+            const group = README_GROUPS[key];
+            return `- \`${group.source}\` — ${group.names} (${en ? group.en : group.zh})`;
+        }),
+        '',
+        ...configFieldsMd(lang),
+        ...(framework === 'nuxt' ? headExtraMd(lang) : []),
+        ...(en
+            ? [
+                '## Add a language',
+                '',
+                '1. Add the code to `locales` in `config.ts`, import its dictionary in `index.ts` and pass it to `messages`.',
+                '2. Copy `dictionaries/en.json` to `dictionaries/<code>.json` and translate it (keys must match `en.json` exactly).',
+                '3. Run `yuc-i18n check` to verify keys and placeholders.',
+                '',
+                'JSON checks keys, not placeholders; switch to `.ts` dictionaries with `as const` for compile-time placeholder checks.',
+                '',
+                '## Commands',
+                '',
+                '- `yuc-i18n check` — missing keys, surplus keys, placeholder drift (CI-ready)',
+                '- `yuc-i18n sync --write` — backfill missing keys from the default locale',
+                '- `yuc-i18n pseudo --write` — scaffold an accented pseudo locale for screenshot passes',
+                '- `yuc-i18n keys --source <dir>` — keys referenced by `t()` calls but missing from dictionaries',
+                '',
+                'Full docs: the `@yuzhuc/i18n` package README.',
+                '',
+            ]
+            : [
+                '## 加语言',
+                '',
+                '1. `config.ts` 的 `locales` 加 code，`index.ts` import 对应字典并传给 `messages`。',
+                '2. 复制 `dictionaries/en.json` 为 `dictionaries/<code>.json` 并翻译（key 必须和 `en.json` 完全一致）。',
+                '3. 跑 `yuc-i18n check` 校验 key 和占位符。',
+                '',
+                'JSON 只校验 key 不校验占位符；换成 `.ts` 字典 + `as const` 可在编译期校验占位符。',
+                '',
+                '## 命令',
+                '',
+                '- `yuc-i18n check`——缺键、多余键、占位符漂移（可进 CI）',
+                '- `yuc-i18n sync --write`——用默认语言回填缺失键',
+                '- `yuc-i18n pseudo --write`——生成重音伪语言做截图验收',
+                '- `yuc-i18n keys --source <dir>`——报告 `t()` 引用了但字典缺的 key',
+                '',
+                '完整文档见 `@yuzhuc/i18n` 包的 README。',
+                '',
+            ]),
+    ];
+    return lines.join('\n');
+}
 const NUXT_PLUGIN = [
     'import { createNuxtI18nPlugin } from \'@yuzhuc/i18n/nuxt\'',
     'import { i18n } from \'~/i18n\'',
@@ -190,14 +390,6 @@ const HEAD_TS = [
     '    }),',
     '  )',
     '}',
-    '',
-].join('\n');
-const PROXY_TS = [
-    'import { createLocaleMiddleware } from \'@yuzhuc/i18n/next\'',
-    'import { i18n } from \'./i18n\'',
-    '',
-    '// No matcher: the middleware skips assets and /api itself.',
-    'export const proxy = createLocaleMiddleware(i18n)',
     '',
 ].join('\n');
 function isSrcLayout() {
@@ -261,7 +453,8 @@ function init(args) {
     const plans = [
         { file: join(dir, 'config.ts'), content: CONFIG_TS },
         { file: join(dir, 'index.ts'), content: indexTs(framework) },
-        { file: join(dir, 'README.md'), content: README_MD },
+        { file: join(dir, 'README.md'), content: readmeMd(framework, 'en') },
+        { file: join(dir, 'README_zh.md'), content: readmeMd(framework, 'zh') },
         { file: join(dir, 'dictionaries', 'en.json'), content: EMPTY_DICT },
         { file: join(dir, 'dictionaries', 'zh.json'), content: EMPTY_DICT },
     ];
@@ -270,13 +463,6 @@ function init(args) {
         plans.push({
             file: resolve(isNuxtAppLayout() ? join('app', 'plugins', 'i18n.ts') : join('plugins', 'i18n.ts')),
             content: NUXT_PLUGIN,
-            keep: true,
-        });
-    }
-    if (framework === 'next') {
-        plans.push({
-            file: resolve(isSrcLayout() ? join('src', 'proxy.ts') : 'proxy.ts'),
-            content: PROXY_TS,
             keep: true,
         });
     }
