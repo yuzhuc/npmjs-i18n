@@ -4,7 +4,10 @@ import vm from 'node:vm'
 import { defineI18n } from '../dist/esm/core.js'
 import {
   bounceHtml,
+  createIsrPlan,
+  createPprPlan,
   createRenderPlan,
+  createSsgPlan,
   localeParams,
   localeRoutes,
   rootRedirectScript,
@@ -75,6 +78,7 @@ test('the isr plan prerenders but renders unlisted locales on demand', () => {
   const plan = createRenderPlan(i18n, 'isr', { paths: ['/about'] })
   assert.equal(plan.dynamicParams, true)
   assert.deepEqual(plan.routes, ['/en/about', '/zh/about', '/ja/about'])
+  assert.equal(plan.resolveLocale('fr'), null, 'the caller must 404 instead of caching the fallback')
 })
 
 test('ssr and csr plans have nothing to prerender and fall back on unknown input', () => {
@@ -175,4 +179,35 @@ test('rootRedirectScript honors as-needed, basePath and escaping', () => {
   assert.doesNotMatch(evil, /<\/script/i)
   assert.ok(!evil.includes('<!--'))
   assert.equal(runRedirect(evil, { languages: ['zh'] }), '/zh/x' + brk)
+})
+
+test('the ppr plan matches ssg: the shell needs a build-time locale', () => {
+  const plan = createPprPlan(i18n, { paths: ['/about'] })
+  assert.equal(plan.mode, 'ppr')
+  assert.equal(plan.dynamicParams, false)
+  assert.deepEqual(plan.params, [{ locale: 'en' }, { locale: 'zh' }, { locale: 'ja' }])
+})
+
+test('every mode shares one implementation', () => {
+  for (const mode of ['ssg', 'isr', 'ppr', 'ssr', 'csr']) {
+    assert.equal(createRenderPlan(i18n, mode).mode, mode)
+  }
+})
+
+test('the ssg plan lists bare paths for the default locale under as-needed', () => {
+  const plan = createSsgPlan(i18n, { paths: ['/', '/about'], landingPath: '/dashboard', strategy: 'as-needed' })
+  assert.deepEqual(plan.routes, [
+    '/dashboard',
+    '/about',
+    '/zh/dashboard',
+    '/zh/about',
+    '/ja/dashboard',
+    '/ja/about',
+  ])
+})
+
+test('as-needed without a landing path keeps the bare root', () => {
+  const plan = createSsgPlan(i18n, { strategy: 'as-needed' })
+  assert.deepEqual(plan.routes, ['/', '/zh', '/ja'])
+  assert.deepEqual(createIsrPlan(i18n, { paths: ['/about'] }).routes, ['/en/about', '/zh/about', '/ja/about'])
 })

@@ -17,6 +17,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFi
 import { dirname, extname, join, relative, resolve } from 'node:path'
 import { stdin as input, stdout as output } from 'node:process'
 import { createInterface } from 'node:readline'
+import { pathToFileURL } from 'node:url'
 import {
   flattenKeys,
   hasOwn,
@@ -1774,7 +1775,7 @@ function version(): number {
   }
   return 0
 }
-async function main(argv: string[]): Promise<number> {
+export async function main(argv: string[]): Promise<number> {
   const command = argv[2]
   if (command === 'init') return init(argv.slice(3))
   if (command === 'check') return check(argv.slice(3))
@@ -1790,6 +1791,9 @@ async function main(argv: string[]): Promise<number> {
   return 1
 }
 
-main(process.argv).then((code) => {
-  process.exitCode = code
-})
+// Importable for tests: only run as a program when executed directly.
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv).then((code) => {
+    process.exitCode = code
+  })
+}
