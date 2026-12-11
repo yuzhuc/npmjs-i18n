@@ -221,7 +221,7 @@ function configFieldsMd(lang: ReadmeLang): string[] {
       '| `Locale` | yes | union type of `locales` |',
       '| `defaultLocale` | yes | fallback language |',
       '| `displayNames` | yes | native/english names for language switchers |',
-      '| `localeParam` | no | route segment name, so pages and middleware agree |',
+      '| `localeParam` | no | route segment name, shared by pages and helpers |',
       '| `landingPath` | no | where a locale root redirects when every page sits under a sub-path |',
       '| `ogLocaleMap` | no | `og:locale` values (`en_US`…); falls back to the code |',
       '| `siteName` | no | site name for titles and JSON-LD |',
@@ -240,7 +240,7 @@ function configFieldsMd(lang: ReadmeLang): string[] {
     '| `Locale` | 是 | `locales` 的联合类型 |',
     '| `defaultLocale` | 是 | 兜底语言 |',
     '| `displayNames` | 是 | 语言切换器用的本地名/英文名 |',
-    '| `localeParam` | 否 | 路由段名，让页面和中间件对上 |',
+    '| `localeParam` | 否 | 路由段名，页面和 helper 共用 |',
     '| `landingPath` | 否 | 页面全在子路径下时，语言根往哪跳 |',
     '| `ogLocaleMap` | 否 | `og:locale` 值（`en_US`…），不写回退 code |',
     '| `siteName` | 否 | 站名，给标题和 JSON-LD 用 |',
@@ -266,6 +266,95 @@ function headExtraMd(lang: ReadmeLang): string[] {
     '',
     `\`useLocalePageMeta(path, title, description, extra)\`——其余全走 \`extra\`，全可选：${fields}。`,
     '',
+  ]
+}
+
+/** Day-to-day copy rules: baseline first, values for placeholders. */
+function editCopyMd(lang: ReadmeLang): string[] {
+  if (lang === 'en') {
+    return [
+      '## Edit copy',
+      '',
+      'Edit `dictionaries/en.json` first — it is the key baseline every other locale is checked against — then sync the rest.',
+      'Pass `values` for every placeholder the message declares; `{count}` may also ride in `options` (`t(key, { count: 3 })` and `t(key, {}, { count: 3 })` both work).',
+      '```ts',
+      '// en.json: "greeting": "Hi {name}"',
+      "t('greeting', { name: 'Ada' })   // ok",
+      "t('greeting')                    // missing {name} — `yuc-i18n check` flags it",
+      '```',
+      'When copy drifts, `i18n.checkMessages()` prints missing keys and placeholder mismatches in development; `yuc-i18n check` does the same in CI.',
+      '',
+    ]
+  }
+  return [
+    '## 改文案',
+    '',
+    '先改 `dictionaries/en.json`——它是其它语言的 key 基准——再同步其它语言。',
+    '消息里声明了占位符，`t()` 就必须传对应的 `values`；`{count}` 例外，可以走 `options`（`t(key, { count: 3 })` 和 `t(key, {}, { count: 3 })` 都行）。',
+    '```ts',
+    '// en.json: "greeting": "Hi {name}"',
+    "t('greeting', { name: 'Ada' })   // ok",
+    "t('greeting')                    // 缺 {name}，跑 check 会报",
+    '```',
+    '文案漂移时开发期调 `i18n.checkMessages()` 打印缺键和占位符不一致，CI 里用 `yuc-i18n check`。',
+    '',
+  ]
+}
+
+/** Framework-shaped translation calls: server/client, namespace, Trans, ICU. */
+function usageMd(framework: Framework, lang: ReadmeLang): string[] {
+  const en = lang === 'en'
+  const head = en ? '## Use in pages' : '## 页面里怎么用'
+  if (framework === 'next' || framework === 'react') {
+    const server =
+      framework === 'next'
+        ? "const { t } = await getI18n(params, i18n)   // server component (Next: pass { param: localeParam })"
+        : null
+    return [
+      head,
+      '',
+      '```tsx',
+      ...(server === null ? [] : [server]),
+      "const t = useTranslations(i18n, 'home')     // client component, namespaced",
+      '<Trans t={t} id="intro" components={{ b: <strong /> }} />   // rich text',
+      "t('cart.items', { count: 3 })                // ICU plural",
+      '```',
+      '',
+      ...(en
+        ? ['Dates and numbers go through `createFormatter(locale, { timeZone: \'UTC\' })`, so the server and the browser agree.', '']
+        : ['日期数字走 `createFormatter(locale, { timeZone: \'UTC\' })`，服务端和浏览器才一致。', '']),
+      ...(framework === 'next' && en
+        ? ['`generateMetadata` can skip the plumbing with `localeMetadata` (canonical + hreflang in one call).', '']
+        : []),
+      ...(framework === 'next' && !en
+        ? ['`generateMetadata` 直接用 `localeMetadata`，canonical + hreflang 一次生成。', '']
+        : []),
+    ]
+  }
+  return [
+    head,
+    '',
+    '```vue',
+    '<script setup lang="ts">',
+    "const t = useTranslations(i18n, 'home')   // namespaced; drop 'home' for full paths",
+    '</script>',
+    '<template>',
+    "  <p>{{ t('title') }}</p>",
+    '  <Trans :t="t" id="intro" :components="{ b: \'strong\' }" />',
+    '</template>',
+    '```',
+    '',
+    ...(en
+      ? [
+          "ICU lives in the message: `t('cart.items', { count: 3 })` renders `{count, plural, one {# item} other {# items}}`.",
+          'Dates and numbers go through `createFormatter(locale, { timeZone: \'UTC\' })`, so the server and the browser agree.',
+          '',
+        ]
+      : [
+          "ICU 写在消息里：`t('cart.items', { count: 3 })` 渲染 `{count, plural, one {# item} other {# items}}`。",
+          '日期数字走 `createFormatter(locale, { timeZone: \'UTC\' })`，服务端和浏览器才一致。',
+          '',
+        ]),
   ]
 }
 
@@ -340,12 +429,39 @@ function readmeMd(framework: Framework, lang: ReadmeLang, render: Render | undef
       ? [
           '## Add a language',
           '',
-          '1. Add the code to `locales` in `config.ts`, import its dictionary in `index.ts` and pass it to `messages`.',
-          '2. Copy `dictionaries/en.json` to `dictionaries/<code>.json` and translate it (keys must match `en.json` exactly).',
-          '3. Run `yuc-i18n check` to verify keys and placeholders.',
+          'Korean (`ko`) as an example. Three edits:',
+          '',
+          '1. `config.ts`: add the code to `locales` and a row to `displayNames`:',
+          '',
+          '   ```ts',
+          "   export const locales = ['en', 'zh', 'ko'] as const",
+          "   ko: { native: '한국어', english: 'Korean' },   // inside displayNames",
+          '   ```',
+          '',
+          '2. `index.ts`: import the dictionary and pass it to `messages`:',
+          '',
+          '   ```ts',
+          "   import ko from './dictionaries/ko.json'",
+          '   messages: { en, zh, ko },',
+          '   ```',
+          '',
+          '3. Copy `dictionaries/en.json` to `dictionaries/ko.json` and translate it. Keys must match `en.json` exactly — one missing or extra key is a type error:',
+          '',
+          '   ```',
+          "   Property '__dictionaryMismatch' is missing …",
+          '   "Every locale needs the same keys as \\"en\\""',
+          '   ```',
+          '',
+          'Optionally add `ogLocaleMap`: `ko: \'ko_KR\'` (without it `og:locale` renders `ko`).',
+          '',
+          'Everything else follows `locales` on its own: negotiation, sitemap, hreflang, JSON-LD `inLanguage`, the 404 copy and `<html lang>`.',
+          '',
+          'Run `yuc-i18n check` to verify keys and placeholders.',
           '',
           'JSON checks keys, not placeholders; switch to `.ts` dictionaries with `as const` for compile-time placeholder checks.',
           '',
+          ...editCopyMd(lang),
+          ...usageMd(framework, lang),
           '## Commands',
           '',
           '- `yuc-i18n check` — missing keys, surplus keys, placeholder drift (CI-ready)',
@@ -359,12 +475,39 @@ function readmeMd(framework: Framework, lang: ReadmeLang, render: Render | undef
       : [
           '## 加语言',
           '',
-          '1. `config.ts` 的 `locales` 加 code，`index.ts` import 对应字典并传给 `messages`。',
-          '2. 复制 `dictionaries/en.json` 为 `dictionaries/<code>.json` 并翻译（key 必须和 `en.json` 完全一致）。',
-          '3. 跑 `yuc-i18n check` 校验 key 和占位符。',
+          '以韩语（`ko`）为例。改三处：',
+          '',
+          '1. `config.ts`：`locales` 加 code，`displayNames` 加一行：',
+          '',
+          '   ```ts',
+          "   export const locales = ['en', 'zh', 'ko'] as const",
+          "   ko: { native: '한국어', english: 'Korean' },   // 写在 displayNames 里",
+          '   ```',
+          '',
+          '2. `index.ts`：import 字典并传给 `messages`：',
+          '',
+          '   ```ts',
+          "   import ko from './dictionaries/ko.json'",
+          '   messages: { en, zh, ko },',
+          '   ```',
+          '',
+          '3. 复制 `dictionaries/en.json` 为 `dictionaries/ko.json` 并翻译。key 必须和 `en.json` 完全一致，少一个或多一个都是类型错误：',
+          '',
+          '   ```',
+          "   Property '__dictionaryMismatch' is missing …",
+          '   "Every locale needs the same keys as \\"en\\""',
+          '   ```',
+          '',
+          '可选：`ogLocaleMap` 加 `ko: \'ko_KR\'`（不写则 `og:locale` 输出 `ko`）。',
+          '',
+          '其余自动跟 `locales` 走：协商、sitemap、hreflang、JSON-LD 的 `inLanguage`、404 文案、`<html lang>`，不用再改别处。',
+          '',
+          '跑 `yuc-i18n check` 校验 key 和占位符。',
           '',
           'JSON 只校验 key 不校验占位符；换成 `.ts` 字典 + `as const` 可在编译期校验占位符。',
           '',
+          ...editCopyMd(lang),
+          ...usageMd(framework, lang),
           '## 命令',
           '',
           '- `yuc-i18n check`——缺键、多余键、占位符漂移（可进 CI）',
@@ -429,6 +572,63 @@ const HEAD_TS = [
 /** `### title` + a fenced code block. */
 function snippet(title: string, fence: string, body: string[]): string[] {
   return ['### ' + title, '', '```' + fence, ...body, '```', '']
+}
+
+/** Request → result examples for the negotiation layer. */
+function redirectTable(variant: 'server' | 'next-static' | 'nuxt-static', lang: ReadmeLang): string[] {
+  const en = lang === 'en'
+  const title = en ? '### Redirect examples' : '### 跳转示例'
+  const intro = en
+    ? '`<locale>` is the negotiated locale; `<landingPath>` comes from `config.ts`.'
+    : '`<locale>` 是谈判出的语言；`<landingPath>` 来自 `config.ts`。'
+  const head = en ? '| Request | Result |' : '| 请求 | 结果 |'
+  const sep = '| --- | --- |'
+  const rows =
+    variant === 'server'
+      ? [
+          '| `/` | `/<locale><landingPath>` |',
+          '| `/about` | `/<locale>/about` |',
+          '| `/zh/en/about` | `/en/about` |',
+          '| `/EN/about` | `/en/about` |',
+          '| `/zh` | `/zh<landingPath>` |',
+          en ? '| `/zh/about` | no redirect (`null`) |' : '| `/zh/about` | 不跳（`null`） |',
+        ]
+      : variant === 'next-static'
+        ? en
+          ? [
+              '| `/` | blocking script → `/<locale><landingPath>` |',
+              '| `/zh` | shell → `/zh<landingPath>` |',
+              '| `/about` | 404 page → `/<locale>/about` |',
+              '| `/zh/en/about` | 404 page → `/en/about` |',
+              '| `/EN/about` | 404 page → `/en/about` |',
+              '| `/zh/about` | renders, no redirect |',
+            ]
+          : [
+              '| `/` | 阻塞脚本 → `/<locale><landingPath>` |',
+              '| `/zh` | 空壳 → `/zh<landingPath>` |',
+              '| `/about` | 404 页 → `/<locale>/about` |',
+              '| `/zh/en/about` | 404 页 → `/en/about` |',
+              '| `/EN/about` | 404 页 → `/en/about` |',
+              '| `/zh/about` | 正常渲染，不跳 |',
+            ]
+        : en
+          ? [
+              '| `/` | head script → `/<locale><landingPath>` |',
+              '| `/zh` | shell → `/zh<landingPath>` |',
+              '| `/about` | `404.html` → `/<locale>/about` |',
+              '| `/zh/en/about` | `404.html` → `/en/about` |',
+              '| `/EN/about` | `404.html` → `/en/about` |',
+              '| `/zh/about` | renders, no redirect |',
+            ]
+          : [
+              '| `/` | head 脚本 → `/<locale><landingPath>` |',
+              '| `/zh` | 空壳 → `/zh<landingPath>` |',
+              '| `/about` | `404.html` → `/<locale>/about` |',
+              '| `/zh/en/about` | `404.html` → `/en/about` |',
+              '| `/EN/about` | `404.html` → `/en/about` |',
+              '| `/zh/about` | 正常渲染，不跳 |',
+            ]
+  return [title, '', intro, '', head, sep, ...rows, '']
 }
 
 /** Bullets plus the trailing blank line. */
@@ -632,6 +832,7 @@ function nextGuideParts(render: Render, lang: ReadmeLang): GuideParts {
             'Give crawlers the default-language card on `/` and visitors the redirect; without JS the link is the way through (App Router cannot emit a meta refresh).',
 'Redirect with a blocking script: it fires while the HTML parses, before first paint, so visitors never see the shell.',
             'Keep `trailingSlash` unset in `next.config.ts` and 301 `/xxx/` to `/xxx` at the host: the export emits `xxx.html` served at slashless URLs.',
+            'Serve missing paths with `out/404.html` (status 404); the 404 page repairs the prefix from there. Never SPA-fallback every path to 200.',
           ]
         : [
             '`[language]` 布局里设 `dynamicParams = false`：没预生成的语言没有服务器兜底。',
@@ -639,6 +840,7 @@ function nextGuideParts(render: Render, lang: ReadmeLang): GuideParts {
             '`/` 给爬虫默认语言卡片、给访客跳转；没 JS 时靠链接过去（App Router 发不出 meta refresh）。',
 '用阻塞脚本跳转：HTML 解析时就跳，首帧前完成，访客看不到空壳。',
             '`next.config.ts` 里别设 `trailingSlash`，托管层把 `/xxx/` 301 到 `/xxx`：导出的 `xxx.html` 天生就是无斜杠 URL。',
+            '找不到的路径返回 `out/404.html`（状态码 404），404 页再从那里修前缀；别把全站配成 SPA 回退 200。',
           ]
       : en
         ? ['Let the proxy own `/` and every redirect; pages only read the locale.', 'Leave trailing slashes to the proxy: it redirects `/xxx/` to `/xxx`.']
@@ -689,7 +891,7 @@ function nextGuideParts(render: Render, lang: ReadmeLang): GuideParts {
       : '`init` 已经生成了 `config.ts`、`index.ts` 和 `dictionaries/`。围绕它们接 App Router；所有路由都从 `@/i18n` import。',
     filesHeader: en ? '## Create' : '## 要建的文件',
     files,
-    snippets,
+    snippets: [...snippets, ...redirectTable(render === 'static' ? 'next-static' : 'server', lang)],
     doBullets,
     dontBullets,
     fields:
@@ -838,7 +1040,7 @@ function nuxtGuideParts(render: Render, lang: ReadmeLang): GuideParts {
       ? [
           'Validate every `[language]` page: `definePageMeta({ validate: (route) => i18n.hasLocale(String(route.params.language)) })`.',
           'Let the URL win for `/[language]/...`; the plugin only seeds pages that carry no locale.',
-          'Once `config.ts` grows `localeParam` and `landingPath`, pass both to `createNuxtI18nPlugin`, so the guard and the middleware agree.',
+          'Once `config.ts` grows `localeParam` and `landingPath`, pass both to `createNuxtI18nPlugin`, so the guard and the redirects agree.',
           'List every page route in the sitemap, without locale prefixes.',
           'Read the origin from `useRuntimeConfig(event).public.siteUrl` through `getBaseUrl`; set `NUXT_PUBLIC_SITE_URL` in production.',
           'Give the error page a full load back: the error state must be cleared, not routed around.',
@@ -846,7 +1048,7 @@ function nuxtGuideParts(render: Render, lang: ReadmeLang): GuideParts {
       : [
           '每个 `[language]` 页面都校验：`definePageMeta({ validate: (route) => i18n.hasLocale(String(route.params.language)) })`。',
           '`/[language]/...` 以 URL 为准；插件只给没带语言的页面定初始值。',
-          'config.ts 长出 `localeParam` 和 `landingPath` 后，都传给 `createNuxtI18nPlugin`，让守卫和中间件对齐。',
+          'config.ts 长出 `localeParam` 和 `landingPath` 后，都传给 `createNuxtI18nPlugin`，让守卫和跳转对齐。',
           'sitemap 里列全每个页面路由，不带语言前缀。',
           '域名从 `useRuntimeConfig(event).public.siteUrl` 经 `getBaseUrl` 读；生产设 `NUXT_PUBLIC_SITE_URL`。',
           '错误页整页加载回去：错误状态必须清掉，不能绕过去。',
@@ -858,12 +1060,14 @@ function nuxtGuideParts(render: Render, lang: ReadmeLang): GuideParts {
             'Keep the `noscript` meta refresh on negotiation shells so no-JS browsers still land.',
 'Negotiate with a blocking head script (`useHead` + `rootRedirectScript`): it fires before first paint, so visitors never see the shell.',
             'Serve directory pages at slashless URLs and 301 `/xxx/` to `/xxx` (nginx: try `$uri/index.html` before `$uri`, plus a strip rule from `^/(.+)/$` to `/$1`).',
+            'Serve missing paths with `404.html` (status 404): the error page renders there and repairs the prefix. Never SPA-fallback every path to 200.',
           ]
         : [
             '预生成每个 URL：语言根、`createSsgPlan` 的全部路由，再加 `/sitemap.xml`、`/robots.txt`、`/site.webmanifest`。',
             '谈判空壳保留 `noscript` 的 meta refresh，没 JS 的浏览器也能到。',
 '用阻塞 head 脚本谈判（`useHead` + `rootRedirectScript`）：首帧前就跳，访客看不到空壳。',
             '目录式页面按无斜杠 URL 提供，并把 `/xxx/` 301 到 `/xxx`（nginx：`try_files` 里 `$uri/index.html` 放 `$uri` 前面，再加一条 `^/(.+)/$` 去尾规则）。',
+            '找不到的路径返回 `404.html`（状态码 404），错误页在那里渲染并修前缀；别把全站配成 SPA 回退 200。',
           ]
       : en
         ? ['Let the middleware own `/`; no `pages/index.vue` needed.', 'Leave trailing slashes to the middleware: it redirects `/xxx/` to `/xxx`.']
@@ -906,7 +1110,7 @@ function nuxtGuideParts(render: Render, lang: ReadmeLang): GuideParts {
       : '`init` 已经生成了 `config.ts`、`index.ts`、`dictionaries/`、`head.ts` 和 `plugins/i18n.ts`。围绕它们接 Nuxt；所有页面都从 `~/i18n` import。',
     filesHeader: en ? '## Create' : '## 要建的文件',
     files,
-    snippets,
+    snippets: [...snippets, ...redirectTable(render === 'static' ? 'nuxt-static' : 'server', lang)],
     doBullets,
     dontBullets,
     fields:
