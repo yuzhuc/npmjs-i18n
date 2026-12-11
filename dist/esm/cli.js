@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
+import { stdin as input, stdout as output } from 'node:process';
+import { createInterface } from 'node:readline';
 import { flattenKeys, hasOwn, isMessageTree, missingKeysIn, placeholderMismatches, } from './internal/dictionary.js';
 import { pseudoLocalize } from './internal/pseudo.js';
 function usage() {
     return [
-        'usage: yuc-i18n init [dir] [--force] [--no-backup]',
+        'usage: yuc-i18n init [dir] [--framework <next|nuxt|react|vue>] [--render <server|static>] [--force] [--no-backup]',
         '       yuc-i18n check [dir] [--default <locale>]',
         '       yuc-i18n sync [dir] [--default <locale>] [--write]',
         '       yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]',
         '       yuc-i18n keys [dir] [--source <dir>] [--default <locale>]',
         '',
-        '  init     scaffold config.ts, index.ts, READMEs and empty dictionaries',
+        '  init     scaffold config.ts, index.ts, READMEs, templates and empty dictionaries',
         '  check    report missing keys and placeholder drift (exit 1 on problems)',
         '  sync     fill missing keys from the default locale (preview unless --write)',
         '  pseudo   scaffold an accented pseudo locale for screenshot passes',
@@ -20,6 +22,8 @@ function usage() {
         '  dir       target directory (default: i18n)',
         '  --force   overwrite files that already exist (init)',
         '  --no-backup  skip the .backup/<timestamp> copy (init)',
+        '  --framework choose next|nuxt|react|vue (init; asks when omitted)',
+        '  --render    server|static export (init; next/nuxt only, asks when omitted)',
         '  --default compare against this locale (default: en)',
         '  --locale  pseudo-locale file to write (pseudo; default: qps-ploc)',
         '  --write   apply sync/pseudo changes (otherwise they only preview)',
@@ -37,25 +41,6 @@ const CONFIG_TS = [
     '} as const',
     '',
 ].join('\n');
-function detectFramework() {
-    let manifest;
-    try {
-        manifest = JSON.parse(readFileSync('package.json', 'utf8'));
-    }
-    catch {
-        return undefined;
-    }
-    const deps = { ...manifest.devDependencies, ...manifest.dependencies };
-    if (deps.next !== undefined)
-        return 'next';
-    if (deps.nuxt !== undefined)
-        return 'nuxt';
-    if (deps.react !== undefined)
-        return 'react';
-    if (deps.vue !== undefined)
-        return 'vue';
-    return undefined;
-}
 const INDEX_BASE = [
     'import { defineI18n } from \'@yuzhuc/i18n\'',
     'import { defaultLocale, displayNames, locales } from \'./config.js\'',
@@ -89,11 +74,7 @@ const INDEX_EXTRA = {
     ],
 };
 function indexTs(framework) {
-    const lines = [...INDEX_BASE];
-    if (framework !== undefined)
-        lines.push('', ...INDEX_EXTRA[framework]);
-    lines.push('');
-    return lines.join('\n');
+    return [...INDEX_BASE, '', ...INDEX_EXTRA[framework], ''].join('\n');
 }
 const EMPTY_DICT = '{}\n';
 const README_GROUPS = {
@@ -181,7 +162,6 @@ const README_ENTRIES = {
     nuxt: ['config', 'core', 'nuxt', 'vue', 'head', 'seo', 'routing', 'format', 'ssr', 'render'],
     react: ['config', 'core', 'react', 'react-trans', 'seo', 'routing', 'format', 'render'],
     vue: ['config', 'core', 'vue', 'head', 'seo', 'routing', 'format', 'render'],
-    generic: ['config', 'core', 'next', 'nuxt', 'react', 'react-trans', 'vue', 'head', 'seo', 'routing', 'format', 'ssr', 'render'],
 };
 function configFieldsMd(lang) {
     if (lang === 'en') {
@@ -242,10 +222,11 @@ function headExtraMd(lang) {
         '',
     ];
 }
-function readmeMd(framework, lang) {
-    const entries = README_ENTRIES[framework ?? 'generic'];
+function readmeMd(framework, lang, render) {
+    const entries = README_ENTRIES[framework];
     const en = lang === 'en';
-    const edition = framework === undefined ? '' : en ? ` for **${framework}**` : `（**${framework}** 专版）`;
+    const renderNote = render === undefined ? '' : en ? ` (${render})` : render === 'static' ? '·静态导出' : '·服务端导出';
+    const edition = en ? ` for **${framework}**${renderNote}` : `（**${framework}** 专版${renderNote}）`;
     const lines = [
         '# i18n',
         '',
@@ -306,6 +287,7 @@ function readmeMd(framework, lang) {
         }),
         '',
         ...configFieldsMd(lang),
+        ...templatesMd(framework, render, lang),
         ...(framework === 'nuxt' ? headExtraMd(lang) : []),
         ...(en
             ? [
@@ -392,6 +374,162 @@ const HEAD_TS = [
     '}',
     '',
 ].join('\n');
+const TSCONFIG_JSON = [
+    '{',
+    '  "compilerOptions": {',
+    '    "resolveJsonModule": true',
+    '  }',
+    '}',
+    '',
+].join('\n');
+const ENV_NEXT = [
+    '# Bare site domain for canonical / hreflang / sitemap absolute URLs.',
+    '# Domain only, no scheme: example.com (the code adds https://).',
+    '# Leave empty for relative URLs.',
+    'NEXT_PUBLIC_SITE_DOMAIN=',
+    '',
+].join('\n');
+const ENV_NUXT = [
+    '# 站点域名：canonical / hreflang / og:image / sitemap 用它拼绝对地址。',
+    '# 两种写法都认：example.com 或 https://example.com（内部补 https://、去尾斜杠）。',
+    '# 服务端版是运行时读取，改完重启即可；留空则输出相对地址。',
+    'NUXT_PUBLIC_SITE_URL=',
+    '',
+].join('\n');
+const ENV_VITE = [
+    '# Site domain for canonical / hreflang / sitemap absolute URLs.',
+    '# example.com or https://example.com both work (read it with getBaseUrl()).',
+    '# Leave empty for relative URLs.',
+    'VITE_SITE_URL=',
+    '',
+].join('\n');
+const NEXT_CONFIG_STATIC = [
+    '// Reference only: merge into your root next.config.ts for a static export',
+    '// (`output: \'export\'`). Server rendering does not need this file.',
+    'import type { NextConfig } from \'next\'',
+    '',
+    'const nextConfig: NextConfig = {',
+    '  output: \'export\',',
+    '  images: { unoptimized: true },',
+    '}',
+    '',
+    'export default nextConfig',
+    '',
+].join('\n');
+const NGINX_NEXT = [
+    '# 静态站 nginx 配置：友好 URL + 缓存 + 压缩',
+    'server {',
+    '    listen 80;',
+    '    server_name _;',
+    '    root /usr/share/nginx/html;',
+    '    index index.html;',
+    '',
+    '    # 去掉尾部斜杠：/en/dashboard/ -> /en/dashboard',
+    '    # 否则 try_files 的 $uri/ 会命中 out/en/dashboard/ 目录，而目录里没有 index.html，返回 403',
+    '    location ~ ^/(.+)/$ {',
+    '        return 301 /$1$is_args$args;',
+    '    }',
+    '',
+    '    # 友好 URL：/en/dashboard -> /en/dashboard.html；未知路径 404；HTML 短缓存（页面更新即时生效）',
+    '    location / {',
+    '        try_files $uri $uri.html $uri/ =404;',
+    '        error_page 404 /404.html;',
+    '        add_header Cache-Control "public, max-age=0, must-revalidate";',
+    '    }',
+    '',
+    '    # 带 hash 的静态资源（JS/CSS/图片/字体）：immutable 一年，二次访问零请求',
+    '    location ~* \\.(?:js|css|woff2?|png|jpe?g|gif|svg|ico|webp)$ {',
+    '        try_files $uri =404;',
+    '        expires 1y;',
+    '        add_header Cache-Control "public, immutable";',
+    '    }',
+    '',
+    '    # 压缩文本类资源，加速首屏传输（含 3D JS）',
+    '    gzip on;',
+    '    gzip_comp_level 5;',
+    '    gzip_min_length 256;',
+    '    gzip_types text/css text/plain text/xml application/json application/javascript image/svg+xml;',
+    '    gzip_vary on;',
+    '}',
+    '',
+].join('\n');
+const NGINX_NUXT = [
+    '# 静态站 nginx 配置：目录式页面 + 404 + 缓存 + 压缩',
+    'server {',
+    '    listen 80;',
+    '    server_name _;',
+    '    root /usr/share/nginx/html;',
+    '    index index.html;',
+    '',
+    '    # Nuxt 产出的是目录式页面（zh/dashboard/index.html），所以直接找 $uri/index.html，',
+    '    # 而不是像 Next 那样找 $uri.html；最后才退回目录，触发 nginx 自己的尾斜杠跳转。',
+    '    location / {',
+    '        try_files $uri $uri/index.html $uri/ =404;',
+    '        error_page 404 /404.html;',
+    '        # 页面短缓存：语言跳转页和 404 改了要立刻生效',
+    '        add_header Cache-Control "public, max-age=0, must-revalidate";',
+    '    }',
+    '',
+    '    # 带 hash 的构建资源：immutable 一年，二次访问零请求',
+    '    location /_nuxt/ {',
+    '        try_files $uri =404;',
+    '        expires 1y;',
+    '        add_header Cache-Control "public, immutable";',
+    '    }',
+    '',
+    '    location ~* \\.(?:png|jpe?g|gif|svg|ico|webp|woff2?)$ {',
+    '        try_files $uri =404;',
+    '        expires 1y;',
+    '        add_header Cache-Control "public, immutable";',
+    '    }',
+    '',
+    '    # 压缩文本类资源，加速首屏传输',
+    '    gzip on;',
+    '    gzip_comp_level 5;',
+    '    gzip_min_length 256;',
+    '    gzip_types text/css text/plain text/xml application/json application/javascript image/svg+xml application/manifest+json;',
+    '    gzip_vary on;',
+    '}',
+    '',
+].join('\n');
+const TSCONFIG = { name: 'tsconfig.json', dest: 'merge into `tsconfig.json`', content: TSCONFIG_JSON };
+const ENV_NEXT_FILE = { name: '.env.example', dest: 'merge into `.env`', content: ENV_NEXT };
+const ENV_NUXT_FILE = { name: '.env.example', dest: 'merge into `.env`', content: ENV_NUXT };
+const ENV_VITE_FILE = { name: '.env.example', dest: 'merge into `.env`', content: ENV_VITE };
+const NEXT_CONFIG_STATIC_FILE = { name: 'next.config.ts', dest: 'merge into root `next.config.ts`', content: NEXT_CONFIG_STATIC };
+const NGINX_NEXT_FILE = { name: 'nginx.conf', dest: 'static hosting (project root, see Dockerfile)', content: NGINX_NEXT };
+const NGINX_NUXT_FILE = { name: 'nginx.conf', dest: 'static hosting (project root, see Dockerfile)', content: NGINX_NUXT };
+function nuxtConfigTs(render) {
+    const lines = [
+        '// Reference only: merge the i18n parts into your root nuxt.config.ts,',
+        '// never copy this file over it. Assumes the default init layout.',
+    ];
+    if (render === 'static') {
+        lines.push("import { createSsgPlan } from '@yuzhuc/i18n/render'", "import { i18n } from './app/i18n' // './i18n' without the app/ layout", '', '// Static export only (`nuxt generate`): every URL must exist after the build.', '// List every page route here, without locale prefixes.', "const plan = createSsgPlan(i18n, { paths: ['/', '/home'] })", 'const prerenderRoutes = [', "  '/',", '  ...i18n.locales.map((locale) => `/${locale}`),', '  ...plan.routes,', "  '/sitemap.xml',", "  '/robots.txt',", "  '/site.webmanifest',", ']', '');
+    }
+    lines.push('// https://nuxt.com/docs/api/configuration/nuxt-config', 'export default defineNuxtConfig({', "  compatibilityDate: '2025-07-15',", '  runtimeConfig: {', '    public: {', '      // Canonical / hreflang / sitemap origin; relative URLs if left empty.', "      siteUrl: '',", '    },', '  },');
+    if (render === 'static') {
+        lines.push('  // Server rendering leaves this block out.', '  nitro: { prerender: { routes: prerenderRoutes } },');
+    }
+    lines.push('})', '');
+    return lines.join('\n');
+}
+function templatesFor(framework, render) {
+    if (framework === 'next') {
+        return render === 'static' ? [TSCONFIG, ENV_NEXT_FILE, NEXT_CONFIG_STATIC_FILE, NGINX_NEXT_FILE] : [TSCONFIG, ENV_NEXT_FILE];
+    }
+    if (framework === 'nuxt') {
+        const config = { name: 'nuxt.config.ts', dest: 'merge into root `nuxt.config.ts`', content: nuxtConfigTs(render ?? 'server') };
+        return render === 'static' ? [config, ENV_NUXT_FILE, NGINX_NUXT_FILE] : [config, ENV_NUXT_FILE];
+    }
+    return [TSCONFIG, ENV_VITE_FILE];
+}
+function templatesMd(framework, render, lang) {
+    const head = lang === 'en'
+        ? ['## templates', '', 'Copy-paste references, never imported. Merge each into the real file instead of overwriting it:', '']
+        : ['## templates', '', '复制即用的参考，从未被 import。合并进真实文件，不要直接覆盖：', ''];
+    return [...head, ...templatesFor(framework, render).map((tpl) => `- \`templates/${tpl.name}\` → ${tpl.dest}`), ''];
+}
 function isSrcLayout() {
     if (existsSync(join('src', 'app')) || existsSync(join('src', 'pages')))
         return true;
@@ -432,32 +570,154 @@ function backupExisting(dir) {
     copyTree(dir, dest);
     return relative(process.cwd(), dest);
 }
-function init(args) {
+const FRAMEWORKS = ['next', 'nuxt', 'react', 'vue'];
+function pickOption(options, answer) {
+    const pick = answer.trim().toLowerCase();
+    const byNumber = new RegExp(`^[1-${options.length}]$`).test(pick) ? options[Number(pick) - 1] : undefined;
+    return byNumber ?? (options.includes(pick) ? pick : undefined);
+}
+async function readPipedLines() {
+    input.setEncoding('utf8');
+    let text = '';
+    for await (const chunk of input)
+        text += chunk;
+    return text.split(/\r?\n/);
+}
+async function askLive(rl, title, options) {
+    console.log(title + ':');
+    options.forEach((name, i) => console.log(`  ${i + 1}) ${name}`));
+    for (;;) {
+        const answer = await new Promise((resolve) => {
+            const onClose = () => resolve(null);
+            rl.once('close', onClose);
+            rl.question(`${title.toLowerCase()} [1-${options.length} or name]: `, (line) => {
+                rl.removeListener('close', onClose);
+                resolve(line);
+            });
+        });
+        if (answer === null)
+            return null;
+        const found = pickOption(options, answer);
+        if (found !== undefined)
+            return found;
+        console.log(`pick 1-${options.length} or a name`);
+    }
+}
+async function init(args) {
     const force = args.includes('--force');
     const backup = args.includes('--no-backup') === false;
-    const positional = args.filter((arg) => arg !== '--force' && arg !== '--no-backup');
-    for (const arg of positional) {
-        if (arg.startsWith('-')) {
+    let dirArg;
+    let framework;
+    let render;
+    let want;
+    for (const arg of args) {
+        if (want === 'framework') {
+            want = undefined;
+            if (FRAMEWORKS.includes(arg) === false) {
+                console.error('yuc-i18n: --framework takes next, nuxt, react or vue');
+                return 1;
+            }
+            framework = arg;
+        }
+        else if (want === 'render') {
+            want = undefined;
+            if (arg !== 'server' && arg !== 'static') {
+                console.error('yuc-i18n: --render takes server or static');
+                return 1;
+            }
+            render = arg;
+        }
+        else if (arg === '--framework') {
+            want = 'framework';
+        }
+        else if (arg === '--render') {
+            want = 'render';
+        }
+        else if (arg === '--force' || arg === '--no-backup') {
+            continue;
+        }
+        else if (arg.startsWith('-')) {
             console.error('yuc-i18n: unknown option ' + arg);
             return 1;
         }
+        else if (dirArg !== undefined) {
+            console.error('yuc-i18n: init takes at most one directory');
+            return 1;
+        }
+        else {
+            dirArg = arg;
+        }
     }
-    if (positional.length > 1) {
-        console.error('yuc-i18n: init takes at most one directory');
+    if (want !== undefined) {
+        console.error('yuc-i18n: --' + want + ' needs a value');
         return 1;
     }
-    const dir = resolve(positional[0] ?? (isNuxtAppLayout() ? join('app', 'i18n') : isSrcLayout() ? join('src', 'i18n') : 'i18n'));
-    const framework = detectFramework();
-    if (framework !== undefined)
-        console.log('detected ' + framework + ', wiring index.ts for it');
+    if (framework === undefined || ((framework === 'next' || framework === 'nuxt') && render === undefined)) {
+        if (input.isTTY === true) {
+            const rl = createInterface({ input, output });
+            try {
+                if (framework === undefined) {
+                    const picked = await askLive(rl, 'Choose a framework', [...FRAMEWORKS]);
+                    if (picked === null) {
+                        console.error('yuc-i18n: init needs --framework <next|nuxt|react|vue>');
+                        return 1;
+                    }
+                    framework = picked;
+                }
+                if ((framework === 'next' || framework === 'nuxt') && render === undefined) {
+                    const picked = await askLive(rl, 'Server or static export', ['server', 'static']);
+                    if (picked === null) {
+                        console.error('yuc-i18n: ' + framework + ' needs --render <server|static>');
+                        return 1;
+                    }
+                    render = picked;
+                }
+            }
+            finally {
+                rl.close();
+            }
+        }
+        else {
+            const piped = await readPipedLines();
+            let at = 0;
+            const nextLine = () => (at < piped.length ? piped[at++] : undefined);
+            if (framework === undefined) {
+                const line = nextLine();
+                const found = line === undefined ? undefined : pickOption([...FRAMEWORKS], line);
+                if (found === undefined) {
+                    console.error('yuc-i18n: init needs --framework <next|nuxt|react|vue>');
+                    return 1;
+                }
+                framework = found;
+            }
+            if ((framework === 'next' || framework === 'nuxt') && render === undefined) {
+                const line = nextLine();
+                const found = line === undefined ? undefined : pickOption(['server', 'static'], line);
+                if (found === undefined) {
+                    console.error('yuc-i18n: ' + framework + ' needs --render <server|static>');
+                    return 1;
+                }
+                render = found;
+            }
+        }
+    }
+    if (render !== undefined && framework !== 'next' && framework !== 'nuxt') {
+        console.error('yuc-i18n: --render is only for next and nuxt');
+        return 1;
+    }
+    const dir = resolve(dirArg ?? (isNuxtAppLayout() ? join('app', 'i18n') : isSrcLayout() ? join('src', 'i18n') : 'i18n'));
+    console.log('scaffolding for ' + framework + (render === undefined ? '' : ' (' + render + ')'));
     const plans = [
         { file: join(dir, 'config.ts'), content: CONFIG_TS },
         { file: join(dir, 'index.ts'), content: indexTs(framework) },
-        { file: join(dir, 'README.md'), content: readmeMd(framework, 'en') },
-        { file: join(dir, 'README_zh.md'), content: readmeMd(framework, 'zh') },
+        { file: join(dir, 'README.md'), content: readmeMd(framework, 'en', render) },
+        { file: join(dir, 'README_zh.md'), content: readmeMd(framework, 'zh', render) },
         { file: join(dir, 'dictionaries', 'en.json'), content: EMPTY_DICT },
         { file: join(dir, 'dictionaries', 'zh.json'), content: EMPTY_DICT },
     ];
+    for (const tpl of templatesFor(framework, render)) {
+        plans.push({ file: join(dir, 'templates', tpl.name), content: tpl.content });
+    }
     if (framework === 'nuxt') {
         plans.push({ file: join(dir, 'head.ts'), content: HEAD_TS });
         plans.push({
@@ -954,7 +1214,7 @@ function version() {
     }
     return 0;
 }
-function main(argv) {
+async function main(argv) {
     const command = argv[2];
     if (command === 'init')
         return init(argv.slice(3));
@@ -979,4 +1239,6 @@ function main(argv) {
         return 0;
     return 1;
 }
-process.exitCode = main(process.argv);
+main(process.argv).then((code) => {
+    process.exitCode = code;
+});

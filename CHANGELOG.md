@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+- CLI：`init` 改手动选框架（`--framework <next|nuxt|react|vue>`；没给就在终端问，脚本里必须给；自动探测删除）
+- CLI：next/nuxt 再选渲染方式（`--render <server|static>`；同样可交互问）
+- CLI：`init` 按“框架 × 渲染”生成 `templates/` 配置参考（next 静态多 next.config/nginx；nuxt 静态多 prerender/nginx；react/vue 只有 tsconfig/env；全部只供复制合并，从不自动放置）
+- CLI：README 新增 `## templates` 小节（文件→真实去向）；未知框架的通用 README 删除（`init` 永远知道框架）
+
 ## 0.3.3
 - CLI：去掉 `proxy.ts` 生成（Next 中间件照包 README 手写 4 行）
 - CLI：README 按框架出两套内容（next/nuxt 互不串味；未知框架给全菜单），新增 `README_zh.md` 中文版
