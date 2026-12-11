@@ -562,15 +562,17 @@ function nextGuideParts(render, lang) {
                     'Set `dynamicParams = false` in the `[language]` layout: an unlisted locale has no server to answer for it.',
                     "Mark `sitemap.ts`, `robots.ts` and `manifest.ts` with `export const dynamic = 'force-static'`.",
                     'Give crawlers the default-language card on `/` and visitors the redirect; without JS the link is the way through (App Router cannot emit a meta refresh).',
+                    'Keep `trailingSlash` unset in `next.config.ts` and 301 `/xxx/` to `/xxx` at the host: the export emits `xxx.html` served at slashless URLs.',
                 ]
                 : [
                     '`[language]` 布局里设 `dynamicParams = false`：没预生成的语言没有服务器兜底。',
                     "`sitemap.ts`、`robots.ts`、`manifest.ts` 都加 `export const dynamic = 'force-static'`。",
                     '`/` 给爬虫默认语言卡片、给访客跳转；没 JS 时靠链接过去（App Router 发不出 meta refresh）。',
+                    '`next.config.ts` 里别设 `trailingSlash`，托管层把 `/xxx/` 301 到 `/xxx`：导出的 `xxx.html` 天生就是无斜杠 URL。',
                 ]
             : en
-                ? ['Let the proxy own `/` and every redirect; pages only read the locale.']
-                : ['`/` 和跳转全归 proxy；页面只读语言。']),
+                ? ['Let the proxy own `/` and every redirect; pages only read the locale.', 'Leave trailing slashes to the proxy: it redirects `/xxx/` to `/xxx`.']
+                : ['`/` 和跳转全归 proxy；页面只读语言。', '`/xxx/` 结尾的 URL 归 proxy 管：它会跳到 `/xxx`']),
     ];
     const dontBullets = [
         ...(en
@@ -589,19 +591,23 @@ function nextGuideParts(render, lang) {
                 ? [
                     'Do not add `proxy.ts`: a static export has no server, so it never runs.',
                     'Do not read request-time data (`headers()`, `cookies()`) in prerendered routes.',
+                    'Do not set `trailingSlash: true`: the export emits `xxx/index.html` and pages stick at `/xxx/`.',
                 ]
                 : [
                     '别加 `proxy.ts`：静态导出没有服务器，它永远不会跑。',
                     '别在预生成的路由里读请求时数据（`headers()`、`cookies()`）。',
+                    '别设 `trailingSlash: true`：导出会变成 `xxx/index.html`，页面就粘在 `/xxx/` 上了。',
                 ]
             : en
                 ? [
                     'Do not add a `matcher` with a nested regex: on Next 16 it silently stops matching, and the helper already skips assets, APIs and dotted paths.',
                     'Do not build a client-side `/` negotiation page; the proxy already decided.',
+                    'Do not set `trailingSlash: true` in `next.config.ts` or `always` in helpers: the proxy strips to `/xxx`, and a slashed peer fights it (worst case, a redirect loop).',
                 ]
                 : [
                     '别加带嵌套正则的 `matcher`：Next 16 下它会静默失效，而 helper 本来就跳过静态资源、API 和带点的路径。',
                     '别再做客户端的 `/` 谈判页；proxy 已经决定了。',
+                    '别在 `next.config.ts` 设 `trailingSlash: true`，也别给 helper 传 `always`：proxy 往 `/xxx` 跳，两边打架最坏会跳成死循环。',
                 ]),
     ];
     return {
@@ -747,14 +753,16 @@ function nuxtGuideParts(render, lang) {
                 ? [
                     'Prerender every URL: locale roots, all `createSsgPlan` routes, plus `/sitemap.xml`, `/robots.txt` and `/site.webmanifest`.',
                     'Keep the `noscript` meta refresh on negotiation shells so no-JS browsers still land.',
+                    'Serve directory pages at slashless URLs and 301 `/xxx/` to `/xxx` (nginx: try `$uri/index.html` before `$uri`, plus a strip rule from `^/(.+)/$` to `/$1`).',
                 ]
                 : [
                     '预生成每个 URL：语言根、`createSsgPlan` 的全部路由，再加 `/sitemap.xml`、`/robots.txt`、`/site.webmanifest`。',
                     '谈判空壳保留 `noscript` 的 meta refresh，没 JS 的浏览器也能到。',
+                    '目录式页面按无斜杠 URL 提供，并把 `/xxx/` 301 到 `/xxx`（nginx：`try_files` 里 `$uri/index.html` 放 `$uri` 前面，再加一条 `^/(.+)/$` 去尾规则）。',
                 ]
             : en
-                ? ['Let the middleware own `/`; no `pages/index.vue` needed.']
-                : ['`/` 归中间件；不需要 `pages/index.vue`。']),
+                ? ['Let the middleware own `/`; no `pages/index.vue` needed.', 'Leave trailing slashes to the middleware: it redirects `/xxx/` to `/xxx`.']
+                : ['`/` 归中间件；不需要 `pages/index.vue`。', '`/xxx/` 结尾的 URL 归中间件管：它会跳到 `/xxx`']),
     ];
     const dontBullets = [
         ...(en
@@ -773,14 +781,16 @@ function nuxtGuideParts(render, lang) {
                 ? [
                     'Do not add `server/middleware/i18n.ts`: prerendering never runs it.',
                     'Do not forget new pages in `prerender.routes`: missing URLs 404 after `nuxt generate`.',
+                    'Do not let `$uri/` or directory indexes win: pages would stick at `/xxx/`.',
                 ]
                 : [
                     '别加 `server/middleware/i18n.ts`：预生成根本不跑它。',
                     '别漏了 `prerender.routes` 里的新页面：缺的 URL 在 `nuxt generate` 后 404。',
+                    '别让 `$uri/` 或目录索引抢了先：页面会粘在 `/xxx/` 上。',
                 ]
             : en
-                ? ['Do not add a `pages/index.vue` negotiation page; the middleware already redirects `/`.']
-                : ['别加 `pages/index.vue` 谈判页；中间件已经把 `/` 跳走了。']),
+                ? ['Do not add a `pages/index.vue` negotiation page; the middleware already redirects `/`.', 'Do not pass `trailingSlash: always` anywhere: sitemap, links and redirects must agree on slashless.']
+                : ['别加 `pages/index.vue` 谈判页；中间件已经把 `/` 跳走了。', '任何地方都别传 `trailingSlash: always`：sitemap、链接和跳转必须统一成无斜杠']),
     ];
     return {
         title: en ? `# Wiring i18n - Nuxt (${render})` : `# i18n 配置 - Nuxt (${render})`,

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.1
+- CLI：四套 Next/Nuxt 接线指南各加一条无斜杠 Do/Don't：静态导出保持 `/xxx`（Next 别设 `trailingSlash`，Nuxt 托管层文件优先 + 去尾 301），服务端 proxy/中间件本来就往 `/xxx` 跳，别传 `always` 跟它打架
+
 ## 0.6.0
 - CLI：`init` 按框架生成接线指南 `CONFIG.md`（英文）+ `CONFIG_zh.md`（中文）：要建哪些文件、该做/不该做、带代码片段（Next/Nuxt 按 server/static 出两套，React/Vue 出 SPA 版）
 
