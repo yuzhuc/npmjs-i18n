@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.0
+- CLI：`init` 不再生成 `templates/`（配置参考与代码参考整体拿掉，回到 config/index/README/字典 + Nuxt head/plugin 的极简输出）；README 的 `## templates` 小节同步删除
+
 ## 0.4.1
 - CLI。`init` 的 `templates/` 从纯配置扩展为全量 i18n 参考：Next（`proxy.ts`、`[language]` 布局/页示例、`(root)` 跳转链、sitemap/robots/manifest、404 双件）与 Nuxt（server 中间件、routes ×3、`app.vue`/`error.vue`、页示例、静态跳转页），静态导出不含 proxy/中间件（运行时不存在）
 - CLI。模板按渲染模式出变体（`dynamicParams`/`force-static` 只进 static）；README `## templates` 新增 `(needs x)`/`（需 x）` 后缀点名所需 `config.ts` 字段

@@ -5,7 +5,6 @@ import { stdin as input, stdout as output } from 'node:process';
 import { createInterface } from 'node:readline';
 import { flattenKeys, hasOwn, isMessageTree, missingKeysIn, placeholderMismatches, } from './internal/dictionary.js';
 import { pseudoLocalize } from './internal/pseudo.js';
-import { templatesFor } from './cli-templates.js';
 function usage() {
     return [
         'usage: yuc-i18n init [dir] [--framework <next|nuxt|react|vue>] [--render <server|static>] [--force] [--no-backup]',
@@ -14,7 +13,7 @@ function usage() {
         '       yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]',
         '       yuc-i18n keys [dir] [--source <dir>] [--default <locale>]',
         '',
-        '  init     scaffold config.ts, index.ts, READMEs, templates and empty dictionaries',
+        '  init     scaffold config.ts, index.ts, READMEs and empty dictionaries',
         '  check    report missing keys and placeholder drift (exit 1 on problems)',
         '  sync     fill missing keys from the default locale (preview unless --write)',
         '  pseudo   scaffold an accented pseudo locale for screenshot passes',
@@ -288,7 +287,6 @@ function readmeMd(framework, lang, render) {
         }),
         '',
         ...configFieldsMd(lang),
-        ...templatesMd(framework, render, lang),
         ...(framework === 'nuxt' ? headExtraMd(lang) : []),
         ...(en
             ? [
@@ -375,22 +373,6 @@ const HEAD_TS = [
     '}',
     '',
 ].join('\n');
-function needsSuffix(tpl, lang) {
-    if (tpl.needs === undefined)
-        return '';
-    const names = tpl.needs.map((name) => `\`${name}\``).join(lang === 'en' ? ', ' : '、');
-    return lang === 'en' ? ` (needs ${names})` : `（需 ${names}）`;
-}
-function templatesMd(framework, render, lang) {
-    const head = lang === 'en'
-        ? ['## templates', '', 'Copy-paste references, never imported. Merge each into the real file instead of overwriting it:', '']
-        : ['## templates', '', '复制即用的参考，从未被 import。合并进真实文件，不要直接覆盖：', ''];
-    const note = lang === 'en'
-        ? 'A `(needs x)` suffix names the `config.ts` fields the file imports (see `config.ts fields`). `app/`-prefixed destinations drop the prefix without the app/ layout.'
-        : '（需 x）后缀列出该文件用的 `config.ts` 字段（见 `config.ts 字段`）。没有 app/ 目录布局时，去掉目标路径的 `app/` 前缀。';
-    const item = (tpl) => `- \`templates/${tpl.name}\` → ${tpl.dest}` + needsSuffix(tpl, lang);
-    return [...head, note, '', ...templatesFor(framework, render).map(item), ''];
-}
 function isSrcLayout() {
     if (existsSync(join('src', 'app')) || existsSync(join('src', 'pages')))
         return true;
@@ -576,9 +558,6 @@ async function init(args) {
         { file: join(dir, 'dictionaries', 'en.json'), content: EMPTY_DICT },
         { file: join(dir, 'dictionaries', 'zh.json'), content: EMPTY_DICT },
     ];
-    for (const tpl of templatesFor(framework, render)) {
-        plans.push({ file: join(dir, 'templates', tpl.name), content: tpl.content });
-    }
     if (framework === 'nuxt') {
         plans.push({ file: join(dir, 'head.ts'), content: HEAD_TS });
         plans.push({
