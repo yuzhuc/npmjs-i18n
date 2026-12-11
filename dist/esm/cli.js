@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFi
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { stdin as input, stdout as output } from 'node:process';
 import { createInterface } from 'node:readline';
+import { pathToFileURL } from 'node:url';
 import { flattenKeys, hasOwn, isMessageTree, missingKeysIn, placeholderMismatches, } from './internal/dictionary.js';
 import { pseudoLocalize } from './internal/pseudo.js';
 function usage() {
@@ -1666,7 +1667,7 @@ function version() {
     }
     return 0;
 }
-async function main(argv) {
+export async function main(argv) {
     const command = argv[2];
     if (command === 'init')
         return init(argv.slice(3));
@@ -1691,6 +1692,8 @@ async function main(argv) {
         return 0;
     return 1;
 }
-main(process.argv).then((code) => {
-    process.exitCode = code;
-});
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    main(process.argv).then((code) => {
+        process.exitCode = code;
+    });
+}
