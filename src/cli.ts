@@ -9,8 +9,8 @@
  *   yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]
  *
  * Writes config.ts, index.ts, README.md and dictionaries/en.json + zh.json,
- * plus plugins/i18n.ts for Nuxt. The files are framework-agnostic: Next.js,
- * Nuxt, React and Vue apps import the same i18n.
+ * plus plugins/i18n.ts and head.ts for Nuxt, proxy.ts for Next.js. The files
+ * are framework-agnostic: Next.js, Nuxt, React and Vue apps import the same i18n.
  * Existing files are left alone unless --force is passed.
  */
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -98,6 +98,7 @@ const INDEX_EXTRA: Record<Framework, string[]> = {
     'export { Trans } from \'@yuzhuc/i18n/react-trans\'',
   ],
   nuxt: [
+    'export { useLocalePageMeta } from \'./head.js\'',
     'export { createLocaleServerMiddleware, createNuxtI18nPlugin } from \'@yuzhuc/i18n/nuxt\'',
     'export { Trans, createI18nPlugin, useI18n, useLocale, useTranslations } from \'@yuzhuc/i18n/vue\'',
     'export { localeHead } from \'@yuzhuc/i18n/head\'',
@@ -138,6 +139,8 @@ const README_MD = [
   '| `index.ts` | the `i18n` instance plus framework helpers, re-exported in one place |',
   '| `dictionaries/*.json` | one file per locale; keys must match exactly |',
   '| `../plugins/i18n.ts` | Nuxt only: the plugin that installs `i18n` for pages |',
+  '| `head.ts` | Nuxt only: `useLocalePageMeta(path, title, description)` |',
+  '| `../proxy.ts` | Next.js only: locale negotiation and redirects for server rendering |',
   '',
   '## Import from here',
   '',
@@ -162,8 +165,8 @@ const README_MD = [
   '3. Run `yuc-i18n check` to verify keys and placeholders.',
   '',
   'As the app grows, centralize app-owned values in `config.ts` (`landingPath`,',
-  '`localeParam`, `ogLocaleMap`, `siteName`, \u2026) and page-head wiring in a `head.ts`',
-  'next to it; both stay re-exported from `index.ts`.',
+  '`localeParam`, `ogLocaleMap`, `siteName`, \u2026) and pass them into `useLocalePageMeta`',
+  '(Nuxt, via `extra`) or `buildPageMetadata` (Next.js).',
   '',
   '## Commands',
   '',
@@ -188,6 +191,48 @@ const NUXT_PLUGIN = [
   '',
   '  createNuxtI18nPlugin(i18n)(nuxtApp)',
   '})',
+  '',
+].join('\n')
+
+/** Nuxt page-head helper: localeHead fed to useHead, app values via `extra`. */
+const HEAD_TS = [
+  'import { localeHead, type LocaleHeadInput } from \'@yuzhuc/i18n/head\'',
+  'import { useI18n } from \'@yuzhuc/i18n/vue\'',
+  'import type { Locale } from \'./config.js\'',
+  'import { i18n } from \'./index.js\'',
+  '',
+  '/**',
+  ' * Canonical, hreflang, Open Graph and JSON-LD for one localised page.',
+  ' * App-owned values (baseUrl, siteName, maps) come through `extra`, so this',
+  ' * file stays free of project specifics.',
+  ' */',
+  'export function useLocalePageMeta(',
+  '  path: string,',
+  '  title: () => string,',
+  '  description: () => string,',
+  '  extra: Partial<LocaleHeadInput<Locale>> = {},',
+  '): void {',
+  '  const { locale } = useI18n()',
+  '  useHead(() =>',
+  '    localeHead(i18n, {',
+  '      ...extra,',
+  '      locale: locale.value,',
+  '      path,',
+  '      title: title(),',
+  '      description: description(),',
+  '    }),',
+  '  )',
+  '}',
+  '',
+].join('\n')
+
+/** Next.js locale negotiation. Outside the i18n directory; kept always. */
+const PROXY_TS = [
+  'import { createLocaleMiddleware } from \'@yuzhuc/i18n/next\'',
+  'import { i18n } from \'./i18n\'',
+  '',
+  '// No matcher: the middleware skips assets and /api itself.',
+  'export const proxy = createLocaleMiddleware(i18n)',
   '',
 ].join('\n')
 
@@ -274,12 +319,21 @@ function init(args: string[]): number {
   // The Nuxt plugin lives outside the i18n directory and follows the project
   // layout, not the target directory.
   if (framework === 'nuxt') {
+    plans.push({ file: join(dir, 'head.ts'), content: HEAD_TS })
     plans.push({
       file: resolve(isNuxtAppLayout() ? join('app', 'plugins', 'i18n.ts') : join('plugins', 'i18n.ts')),
       content: NUXT_PLUGIN,
       keep: true,
     })
   }
+  if (framework === 'next') {
+    plans.push({
+      file: resolve(isSrcLayout() ? join('src', 'proxy.ts') : 'proxy.ts'),
+      content: PROXY_TS,
+      keep: true,
+    })
+  }
+
   const willWrite = plans.some((plan) => {
     if (existsSync(plan.file) === false) return true
     if (plan.file.endsWith('.json') || plan.keep === true) return false
