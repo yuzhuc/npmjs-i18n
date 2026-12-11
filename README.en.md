@@ -38,19 +38,20 @@ npm i @yuzhuc/i18n
 npx yuc-i18n init [dir] [--force]
 ```
 
-Scaffolds five framework-agnostic files in the target directory (default `./i18n`):
+Scaffolds six framework-agnostic files in the target directory (default `./i18n`):
 
 ```
 i18n/
   config.ts          # locales / defaultLocale / displayNames
   index.ts           # defineI18n wiring, exports i18n
   README.md          # layout, import groups, add-a-language
+  README_zh.md       # the same in Chinese
   dictionaries/
     en.json          # empty dictionary, fill it in
     zh.json          # empty dictionary, fill it in
 ```
 
-Existing files are skipped; `--force` overwrites the templates (dictionaries are never overwritten - your content is kept). Anything about to be overwritten is first copied to `.backup/<timestamp>/`, unless `--no-backup` is passed. Then wire up your framework below. `init` also reads `package.json`: a Next/Nuxt/React/Vue dependency wires that framework's helpers into `index.ts`, so pages import from one module. Omit `dir` and `init` follows the project layout: `app/i18n` for a Nuxt 4 `app/` layout, `src/i18n` when the source lives under `src/` (Next `src/app`, Vite, Vue), root `i18n/` otherwise; the other commands default to whichever exists. For Nuxt, `init` also writes `plugins/i18n.ts` (`app/plugins/i18n.ts` in the `app/` layout), which installs `i18n` and checks dictionaries in dev; that file is never overwritten, even with `--force`. Nuxt also gets `head.ts` (a self-contained `useLocalePageMeta`, re-exported from `index.ts`), and Next gets `proxy.ts` (`src/proxy.ts` in a `src/` layout), which is likewise never overwritten.
+Existing files are skipped; `--force` overwrites the templates (dictionaries are never overwritten - your content is kept). Anything about to be overwritten is first copied to `.backup/<timestamp>/`, unless `--no-backup` is passed. Then wire up your framework below. `init` also reads `package.json`: a Next/Nuxt/React/Vue dependency wires that framework's helpers into `index.ts`, so pages import from one module. Omit `dir` and `init` follows the project layout: `app/i18n` for a Nuxt 4 `app/` layout, `src/i18n` when the source lives under `src/` (Next `src/app`, Vite, Vue), root `i18n/` otherwise; the other commands default to whichever exists. For Nuxt, `init` also writes `plugins/i18n.ts` (`app/plugins/i18n.ts` in the `app/` layout), which installs `i18n` and checks dictionaries in dev; that file is never overwritten, even with `--force`. Nuxt also gets `head.ts` (a self-contained `useLocalePageMeta`, re-exported from `index.ts`). The generated `README.md`/`README_zh.md` are framework-aware: each lists only its own entries (unknown frameworks get the full menu).
 
 ```sh
 npx yuc-i18n check [dir] [--default <locale>]
