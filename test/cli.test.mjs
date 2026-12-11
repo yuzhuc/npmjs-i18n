@@ -386,7 +386,7 @@ test('init keeps a root-mode Nuxt app at the root i18n', () => {
   run(['init'], dir)
   assert.equal(existsSync(join(dir, 'i18n', 'config.ts')), true)
 })
-test('init --force overwrites templates but keeps dictionaries', () => {
+test('init --force overwrites scaffolded files but keeps dictionaries', () => {
   const dir = freshDir()
   run(['init'], dir)
   writeFileSync(join(dir, 'i18n', 'config.ts'), '// custom\n')
@@ -554,7 +554,7 @@ test('init asks for framework and render over piped stdin', () => {
   const dir = freshDir()
   const out = execFileSync(process.execPath, [CLI, 'init'], { cwd: dir, encoding: 'utf8', input: 'nuxt\nstatic\n' })
   assert.match(out, /scaffolding for nuxt \(static\)/)
-  assert.equal(existsSync(join(dir, 'i18n', 'templates', 'nginx.conf')), true)
+  assert.equal(existsSync(join(dir, 'i18n', 'templates')), false)
   assert.equal(existsSync(join(dir, 'i18n', 'head.ts')), true)
 })
 
@@ -562,14 +562,14 @@ test('init takes numbers for the piped answers', () => {
   const dir = freshDir()
   const out = execFileSync(process.execPath, [CLI, 'init'], { cwd: dir, encoding: 'utf8', input: '1\n2\n' })
   assert.match(out, /scaffolding for next \(static\)/)
-  assert.equal(existsSync(join(dir, 'i18n', 'templates', 'next.config.ts')), true)
+  assert.equal(existsSync(join(dir, 'i18n', 'templates')), false)
 })
 
 test('init asks only the missing question', () => {
   const dir = freshDir()
   const out = run(['init', '--framework', 'nuxt'], dir, 'server\n')
   assert.match(out, /scaffolding for nuxt \(server\)/)
-  assert.equal(existsSync(join(dir, 'i18n', 'templates', 'nginx.conf')), false)
+  assert.equal(existsSync(join(dir, 'i18n', 'templates')), false)
 })
 
 test('init errors when stdin cannot answer', () => {
@@ -587,65 +587,21 @@ test('init errors when stdin cannot answer', () => {
   }
 })
 
-test('init scaffolds render-aware templates for Next', () => {
-  const server = freshDir()
-  run(['init', '--framework', 'next', '--render', 'server'], server)
-  assert.equal(existsSync(join(server, 'i18n', 'templates', 'tsconfig.json')), true)
-  assert.match(readFileSync(join(server, 'i18n', 'templates', '.env.example'), 'utf8'), /NEXT_PUBLIC_SITE_DOMAIN/)
-  assert.equal(existsSync(join(server, 'i18n', 'templates', 'next.config.ts')), false)
-  assert.equal(existsSync(join(server, 'i18n', 'templates', 'nginx.conf')), false)
-  assert.match(readFileSync(join(server, 'i18n', 'templates', 'proxy.ts'), 'utf8'), /createLocaleMiddleware/)
-  assert.match(readFileSync(join(server, 'i18n', 'templates', '[language]-layout.tsx'), 'utf8'), /I18nProvider/)
-  assert.doesNotMatch(readFileSync(join(server, 'i18n', 'templates', '[language]-layout.tsx'), 'utf8'), /dynamicParams/)
-  assert.doesNotMatch(readFileSync(join(server, 'i18n', 'templates', 'sitemap.ts'), 'utf8'), /force-static/)
-  assert.equal(existsSync(join(server, 'i18n', 'templates', 'page-example.tsx')), true)
-  assert.equal(existsSync(join(server, 'i18n', 'templates', 'not-found-locale.tsx')), true)
-  const statik = freshDir()
-  run(['init', '--framework', 'next', '--render', 'static'], statik)
-  assert.match(readFileSync(join(statik, 'i18n', 'templates', 'next.config.ts'), 'utf8'), /output: 'export'/)
-  assert.match(readFileSync(join(statik, 'i18n', 'templates', 'nginx.conf'), 'utf8'), /\$uri\.html/)
-  assert.equal(existsSync(join(statik, 'i18n', 'templates', 'proxy.ts')), false)
-  assert.match(readFileSync(join(statik, 'i18n', 'templates', '[language]-layout.tsx'), 'utf8'), /dynamicParams = false/)
-  assert.match(readFileSync(join(statik, 'i18n', 'templates', 'sitemap.ts'), 'utf8'), /force-static/)
-  assert.equal(existsSync(join(statik, 'i18n', 'templates', '(root)-page.tsx')), true)
-  assert.equal(existsSync(join(statik, 'i18n', 'templates', 'locale-bounce.tsx')), true)
-  assert.equal(existsSync(join(statik, 'i18n', 'templates', '[language]-root-page.tsx')), true)
-  const readme = readFileSync(join(statik, 'i18n', 'README.md'), 'utf8')
-  assert.match(readme, /for \*\*next\*\* \(static\)/)
-  assert.match(readme, /templates\/next\.config\.ts/)
-  assert.match(readme, /templates\/page-example\.tsx.*needs `localeParam`/)
-})
-
-test('init scaffolds render-aware templates for Nuxt', () => {
-  const server = freshDir()
-  run(['init', '--framework', 'nuxt', '--render', 'server'], server)
-  const serverConfig = readFileSync(join(server, 'i18n', 'templates', 'nuxt.config.ts'), 'utf8')
-  assert.match(serverConfig, /siteUrl/)
-  assert.doesNotMatch(serverConfig, /prerender/)
-  assert.equal(existsSync(join(server, 'i18n', 'templates', 'nginx.conf')), false)
-  assert.match(readFileSync(join(server, 'i18n', 'templates', 'server-middleware-i18n.ts'), 'utf8'), /createLocaleServerMiddleware/)
-  assert.equal(existsSync(join(server, 'i18n', 'templates', 'app.vue')), true)
-  assert.equal(existsSync(join(server, 'i18n', 'templates', 'error.vue')), true)
-  assert.equal(existsSync(join(server, 'i18n', 'templates', 'sitemap.xml.ts')), true)
-  assert.equal(existsSync(join(server, 'i18n', 'templates', 'site.webmanifest.ts')), true)
-  assert.equal(existsSync(join(server, 'i18n', 'templates', '[language]-page-example.vue')), true)
-  const statik = freshDir()
-  run(['init', '--framework', 'nuxt', '--render', 'static'], statik)
-  assert.match(readFileSync(join(statik, 'i18n', 'templates', 'nuxt.config.ts'), 'utf8'), /prerender/)
-  assert.match(readFileSync(join(statik, 'i18n', 'templates', '.env.example'), 'utf8'), /NUXT_PUBLIC_SITE_URL/)
-  assert.match(readFileSync(join(statik, 'i18n', 'templates', 'nginx.conf'), 'utf8'), /\$uri\/index\.html/)
-  assert.equal(existsSync(join(statik, 'i18n', 'templates', 'server-middleware-i18n.ts')), false)
-  assert.equal(existsSync(join(statik, 'i18n', 'templates', 'pages-index.vue')), true)
-  assert.equal(existsSync(join(statik, 'i18n', 'templates', '[language]-index.vue')), true)
-})
-
-test('init scaffolds tsconfig and env templates for React and Vue', () => {
-  for (const fw of ['react', 'vue']) {
+test('init scaffolds no templates directory', () => {
+  const cases = [
+    ['--framework', 'next', '--render', 'server'],
+    ['--framework', 'next', '--render', 'static'],
+    ['--framework', 'nuxt', '--render', 'server'],
+    ['--framework', 'nuxt', '--render', 'static'],
+    ['--framework', 'react'],
+    ['--framework', 'vue'],
+  ]
+  for (const args of cases) {
     const dir = freshDir()
-    const out = run(['init', '--framework', fw], dir)
-    assert.match(out, new RegExp(`scaffolding for ${fw}`))
-    assert.match(readFileSync(join(dir, 'i18n', 'templates', 'tsconfig.json'), 'utf8'), /resolveJsonModule/)
-    assert.match(readFileSync(join(dir, 'i18n', 'templates', '.env.example'), 'utf8'), /VITE_SITE_URL/)
-    assert.equal(existsSync(join(dir, 'i18n', 'templates', 'nginx.conf')), false)
+    run(['init', ...args], dir)
+    assert.equal(existsSync(join(dir, 'i18n', 'templates')), false)
+    assert.equal(existsSync(join(dir, 'i18n', 'config.ts')), true)
+    assert.equal(existsSync(join(dir, 'i18n', 'index.ts')), true)
+    assert.doesNotMatch(readFileSync(join(dir, 'i18n', 'README.md'), 'utf8'), /## templates/)
   }
 })

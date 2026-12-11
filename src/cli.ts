@@ -8,7 +8,7 @@
  *   yuc-i18n sync [dir] [--default <locale>] [--write]
  *   yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]
  *
- * Writes config.ts, index.ts, READMEs, templates/ and dictionaries/en.json
+ * Writes config.ts, index.ts, READMEs and dictionaries/en.json
  * + zh.json, plus plugins/i18n.ts and head.ts for Nuxt. The files are
  * framework-agnostic: Next.js, Nuxt, React and Vue apps import the same i18n.
  * Existing files are left alone unless --force is passed.
@@ -26,8 +26,6 @@ import {
 } from './internal/dictionary.js'
 import { pseudoLocalize } from './internal/pseudo.js'
 import type { MessageTree } from './internal/types.js'
-import { templatesFor } from './cli-templates.js'
-import type { Framework, Render, TemplateFile } from './cli-templates.js'
 
 function usage(): string {
   return [
@@ -37,7 +35,7 @@ function usage(): string {
     '       yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]',
     '       yuc-i18n keys [dir] [--source <dir>] [--default <locale>]',
     '',
-    '  init     scaffold config.ts, index.ts, READMEs, templates and empty dictionaries',
+    '  init     scaffold config.ts, index.ts, READMEs and empty dictionaries',
     '  check    report missing keys and placeholder drift (exit 1 on problems)',
     '  sync     fill missing keys from the default locale (preview unless --write)',
     '  pseudo   scaffold an accented pseudo locale for screenshot passes',
@@ -66,6 +64,9 @@ const CONFIG_TS = [
   '} as const',
   '',
 ].join('\n')
+
+type Framework = 'next' | 'nuxt' | 'react' | 'vue'
+type Render = 'server' | 'static'
 
 const INDEX_BASE = [
   'import { defineI18n } from \'@yuzhuc/i18n\'',
@@ -333,7 +334,6 @@ function readmeMd(framework: Framework, lang: ReadmeLang, render: Render | undef
     }),
     '',
     ...configFieldsMd(lang),
-    ...templatesMd(framework, render, lang),
     ...(framework === 'nuxt' ? headExtraMd(lang) : []),
     ...(en
       ? [
@@ -424,25 +424,6 @@ const HEAD_TS = [
   '}',
   '',
 ].join('\n')
-
-/** The templates/ section: file, real destination. */
-/** `(needs `a`, `b`)`: the config.ts fields a template imports. Empty when none. */
-function needsSuffix(tpl: TemplateFile, lang: ReadmeLang): string {
-  if (tpl.needs === undefined) return ''
-  const names = tpl.needs.map((name) => `\`${name}\``).join(lang === 'en' ? ', ' : '、')
-  return lang === 'en' ? ` (needs ${names})` : `（需 ${names}）`
-}
-
-function templatesMd(framework: Framework, render: Render | undefined, lang: ReadmeLang): string[] {
-  const head = lang === 'en'
-    ? ['## templates', '', 'Copy-paste references, never imported. Merge each into the real file instead of overwriting it:', '']
-    : ['## templates', '', '复制即用的参考，从未被 import。合并进真实文件，不要直接覆盖：', '']
-  const note = lang === 'en'
-    ? 'A `(needs x)` suffix names the `config.ts` fields the file imports (see `config.ts fields`). `app/`-prefixed destinations drop the prefix without the app/ layout.'
-    : '（需 x）后缀列出该文件用的 `config.ts` 字段（见 `config.ts 字段`）。没有 app/ 目录布局时，去掉目标路径的 `app/` 前缀。'
-  const item = (tpl: TemplateFile): string => `- \`templates/${tpl.name}\` → ${tpl.dest}` + needsSuffix(tpl, lang)
-  return [...head, note, '', ...templatesFor(framework, render).map(item), '']
-}
 
 /**
  * True when the source lives under `src/` (Next `src/app`, Vite, Vue):
@@ -640,9 +621,6 @@ async function init(args: string[]): Promise<number> {
     { file: join(dir, 'dictionaries', 'en.json'), content: EMPTY_DICT },
     { file: join(dir, 'dictionaries', 'zh.json'), content: EMPTY_DICT },
   ]
-  for (const tpl of templatesFor(framework, render)) {
-    plans.push({ file: join(dir, 'templates', tpl.name), content: tpl.content })
-  }
   // The Nuxt plugin lives outside the i18n directory and follows the project
   // layout, not the target directory.
   if (framework === 'nuxt') {
