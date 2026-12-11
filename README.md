@@ -18,13 +18,13 @@ npm i @yuzhuc/i18n
 | 入口 | 职责 |
 | --- | --- |
 | `@yuzhuc/i18n` | `defineI18n`、`t()`、locale 工具、消息校验 |
-| `@yuzhuc/i18n/render` | 各渲染模式：`createSsgPlan` / `createIsrPlan` / `createPprPlan` / `createRenderPlan` / `createLocaleStore` |
+| `@yuzhuc/i18n/render` | 各渲染模式：`createSsgPlan` / `createIsrPlan` / `createPprPlan` / `createRenderPlan` / `createLocaleStore` / `bounceHtml` |
 | `@yuzhuc/i18n/ssr` | 请求级隔离 `createI18nRuntime`（Node，依赖 `node:async_hooks`） |
 | `@yuzhuc/i18n/next` | `getI18n` / `getI18nLocale` / `i18nStaticParams` / `localeMetadata` |
 | `@yuzhuc/i18n/react` | `I18nProvider`、`useTranslations`、`useFormatter`、`useTrans` |
 | `@yuzhuc/i18n/vue` | Vue 3 插件、`useI18n` / `useTranslations` / `useFormatter` / `<Trans>` |
 | `@yuzhuc/i18n/nuxt` | Nuxt 插件工厂、请求头 / cookie 协商 |
-| `@yuzhuc/i18n/routing` | 语言协商、重定向计划、语言切换路径、cookie |
+| `@yuzhuc/i18n/routing` | 语言协商、重定向计划、语言切换路径、cookie、`resolveClientLocale` |
 | `@yuzhuc/i18n/format` | 日期 / 时间 / 数字 / 列表 / 时长 / 语言名 |
 | `@yuzhuc/i18n/seo` | hreflang、sitemap、robots、Open Graph、JSON-LD |
 | `@yuzhuc/i18n/head` | 直接喂给 `useHead()` 的 title / meta / link / script（Vue、Nuxt） |
@@ -49,7 +49,7 @@ i18n/
     zh.json          # 空字典，自己填
 ```
 
-已存在的文件默认跳过，`--force` 才覆写。生成之后按下面接你用的框架。
+已存在的文件默认跳过；`--force` 只覆盖模板文件（字典永远不覆盖，你的内容不会丢）。覆盖写之前会先把现状拷到 `.backup/<时间戳>/`，`--no-backup` 可跳过这步。生成之后按下面接你用的框架。`init` 还会读 `package.json`：检测到 Next/Nuxt/React/Vue 依赖就把该框架的常用函数也 re-export 进 `index.ts`，页面只从一个模块 import。不传目录时 `init` 跟着项目布局走：Nuxt 4 的 `app/` 布局进 `app/i18n`，源码在 `src/` 下（Next `src/app`、Vite、Vue）进 `src/i18n`，否则放根 `i18n/`；其它命令默认读已存在的那个。
 
 ```sh
 npx yuc-i18n check [dir] [--default <locale>]
@@ -264,6 +264,8 @@ switchLocalePath(i18n, '/en/settings', 'zh')   // '/zh/settings'
 switchLocalePath(i18n, '/', 'zh')              // '/zh'
 ```
 
+`not-found` 页面拿不到路由参数，所以从 URL 里恢复语言（`resolveClientLocale(i18n, location.pathname)` 先读前缀，没有再按 `navigator.languages` 协商）。
+
 默认语言不想带前缀时传 `strategy: 'as-needed'`：未加前缀的按默认语言放行，`/en/…` 摘前缀跳裸路径（`/en` → `/`，有 `landingPath` 则去落地页）。应用自己必须能处理这些裸路径（locale 段可选）；`switchLocalePath` 同传 `strategy` 才会给默认语言生成裸路径；做 SSG 时 plan 同传（`createSsgPlan(i18n, { strategy: 'as-needed' })`），否则预渲染清单里还是带前缀的 URL。
 
 一语一域名时传 `domains`：`en.example.com` 在裸路径下提供英文；访客协商出的语言落在别的域名上时，middleware 先跨域跳转，再由目标域自己的 middleware 收尾补前缀。`localhost`、预览域名等未知 host 直接走路径路由，开发期永远不跳转。SEO（`generateAlternates` / `generateSitemap` / `buildPageMetadata`）同传 `domains`：有域名的语言出绝对地址，没域名的回落 `baseUrl` 前缀：
@@ -343,6 +345,8 @@ SSR 的请求级隔离单独在 `/ssr`（`createI18nRuntime`），因为它依�
 
 静态导出（`output: 'export'`）没有 middleware，裸根路径 `/` 不会自动跳转。
 加一个静态根页面，把它指到默认语言（meta refresh，无 JS 也能跳）：
+
+语言根路径（`/zh` → `/zh/dashboard`）也要同构的页面，让构建脚本调 `bounceHtml('/zh/dashboard')` 直接拿字符串（noindex + 跳转 + canonical）。
 
 ```tsx
 // app/page.tsx
@@ -488,6 +492,15 @@ export default defineNuxtConfig({
 })
 ```
 
+跟 Next 不同，Nuxt 不内联 env：渲染时从 `runtimeConfig.public` 读 origin，一份代码同时服务 SSR（运行时 env）和静态导出（构建时 env）：
+
+```ts
+// app/i18n/config.ts
+import { getBaseUrl } from '@yuzhuc/i18n/seo'
+
+export const useBaseUrl = (): string => getBaseUrl(useRuntimeConfig().public.siteUrl)
+```
+
 页面 head 也一次生成：
 
 ```ts
@@ -584,7 +597,7 @@ as-needed 站点 SEO 也要同传 `strategy`（`generateAlternates` / `generateS
 
 ```
 npm run build            # tsc 双产物 + postbuild（标记/指令/可执行位）
-npm test                 # 378 个测试：行为 + 类型 + ESM/CJS 一致性
+npm test                 # 385 个测试：行为 + 类型 + ESM/CJS 一致性
 npm run typecheck        # 类型测试（types/）
 npm run bench            # 渲染热路径基准（基线见 scripts/bench.baseline.txt）
 ```

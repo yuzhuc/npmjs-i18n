@@ -27,6 +27,11 @@ export declare function localeRoutes<L extends string, M extends {
 export declare function staticLocale<L extends string, M extends {
     readonly [K in L]: MessageTree;
 }, D extends L = L>(i18n: I18n<L, M, D>, raw: string | null | undefined): L | null;
+export type BounceHtmlOptions = {
+    lang?: string;
+    delay?: number;
+};
+export declare function bounceHtml(target: string, options?: BounceHtmlOptions): string;
 export declare function createRenderPlan<L extends string, M extends {
     readonly [K in L]: MessageTree;
 }, D extends L = L, Mode extends RenderMode = RenderMode>(i18n: I18n<L, M, D>, mode: Mode, options?: RenderOptions): RenderPlan<L, Mode>;

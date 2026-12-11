@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.localeParams = localeParams;
 exports.localeRoutes = localeRoutes;
 exports.staticLocale = staticLocale;
+exports.bounceHtml = bounceHtml;
 exports.createRenderPlan = createRenderPlan;
 exports.createSsgPlan = createSsgPlan;
 exports.createIsrPlan = createIsrPlan;
@@ -30,6 +31,26 @@ function localeRoutes(i18n, paths, options = {}) {
 }
 function staticLocale(i18n, raw) {
     return raw != null && i18n.hasLocale(raw) ? raw : null;
+}
+function bounceHtml(target, options = {}) {
+    const safe = target.replace(/"/g, '&quot;');
+    const lang = (options.lang ?? target.split('/')[1] ?? '').replace(/"/g, '&quot;');
+    const delay = options.delay ?? 0;
+    return [
+        '<!DOCTYPE html>',
+        `<html lang="${lang}">`,
+        '<head>',
+        '<meta charset="UTF-8" />',
+        '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+        '<meta name="robots" content="noindex" />',
+        `<meta http-equiv="refresh" content="${delay};url=${safe}" />`,
+        `<link rel="canonical" href="${safe}" />`,
+        `<title>${safe}</title>`,
+        '</head>',
+        `<body><a href="${safe}">${safe}</a></body>`,
+        '</html>',
+        '',
+    ].join('\n');
 }
 function createRenderPlan(i18n, mode, options = {}) {
     const prerendered = mode === 'ssg' || mode === 'isr' || mode === 'ppr';

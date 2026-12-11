@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 import { flattenKeys, hasOwn, isMessageTree, missingKeysIn, placeholderMismatches, } from './internal/dictionary.js';
 import { pseudoLocalize } from './internal/pseudo.js';
 function usage() {
     return [
-        'usage: yuc-i18n init [dir] [--force]',
+        'usage: yuc-i18n init [dir] [--force] [--no-backup]',
         '       yuc-i18n check [dir] [--default <locale>]',
         '       yuc-i18n sync [dir] [--default <locale>] [--write]',
         '       yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]',
@@ -19,6 +19,7 @@ function usage() {
         '',
         '  dir       target directory (default: i18n)',
         '  --force   overwrite files that already exist (init)',
+        '  --no-backup  skip the .backup/<timestamp> copy (init)',
         '  --default compare against this locale (default: en)',
         '  --locale  pseudo-locale file to write (pseudo; default: qps-ploc)',
         '  --write   apply sync/pseudo changes (otherwise they only preview)',
@@ -36,7 +37,26 @@ const CONFIG_TS = [
     '} as const',
     '',
 ].join('\n');
-const INDEX_TS = [
+function detectFramework() {
+    let manifest;
+    try {
+        manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+    }
+    catch {
+        return undefined;
+    }
+    const deps = { ...manifest.devDependencies, ...manifest.dependencies };
+    if (deps.next !== undefined)
+        return 'next';
+    if (deps.nuxt !== undefined)
+        return 'nuxt';
+    if (deps.react !== undefined)
+        return 'react';
+    if (deps.vue !== undefined)
+        return 'vue';
+    return undefined;
+}
+const INDEX_BASE = [
     'import { defineI18n } from \'@yuzhuc/i18n\'',
     'import { defaultLocale, displayNames, locales } from \'./config.js\'',
     '// Plain JSON imports: bundlers take them as-is; for tsc set resolveJsonModule.',
@@ -45,12 +65,80 @@ const INDEX_TS = [
     '',
     'export const i18n = defineI18n({ locales, defaultLocale, messages: { en, zh }, displayNames })',
     'export * from \'./config.js\'',
-    '',
-].join('\n');
+];
+const INDEX_EXTRA = {
+    next: [
+        'export { createLocaleMiddleware, getI18n, getI18nLocale, getI18nLocaleOrNull, i18nStaticParams, localeMetadata } from \'@yuzhuc/i18n/next\'',
+        'export { I18nProvider, TransFromContext, useLocale, useTranslations } from \'@yuzhuc/i18n/react\'',
+        'export { Trans } from \'@yuzhuc/i18n/react-trans\'',
+    ],
+    nuxt: [
+        'export { createLocaleServerMiddleware, createNuxtI18nPlugin } from \'@yuzhuc/i18n/nuxt\'',
+        'export { Trans, createI18nPlugin, useI18n, useLocale, useTranslations } from \'@yuzhuc/i18n/vue\'',
+        'export { localeHead } from \'@yuzhuc/i18n/head\'',
+    ],
+    react: [
+        'export { I18nProvider, TransFromContext, useLocale, useLocaleStore, useTranslations } from \'@yuzhuc/i18n/react\'',
+        'export { Trans } from \'@yuzhuc/i18n/react-trans\'',
+        'export { createLocaleStore } from \'@yuzhuc/i18n/render\'',
+    ],
+    vue: [
+        'export { Trans, createI18nPlugin, useI18n, useLocale, useTranslations } from \'@yuzhuc/i18n/vue\'',
+        'export { createLocaleStore } from \'@yuzhuc/i18n/render\'',
+    ],
+};
+function indexTs(framework) {
+    const lines = [...INDEX_BASE];
+    if (framework !== undefined)
+        lines.push('', ...INDEX_EXTRA[framework]);
+    lines.push('');
+    return lines.join('\n');
+}
 const EMPTY_DICT = '{}\n';
+function isSrcLayout() {
+    if (existsSync(join('src', 'app')) || existsSync(join('src', 'pages')))
+        return true;
+    return ['main.ts', 'main.tsx', 'main.js', 'main.vue', 'App.vue', 'App.tsx'].some((entry) => existsSync(join('src', entry)));
+}
+function isNuxtAppLayout() {
+    if (existsSync('app') === false)
+        return false;
+    return ['nuxt.config.ts', 'nuxt.config.mts', 'nuxt.config.mjs', 'nuxt.config.js'].some((entry) => existsSync(entry));
+}
+function autoDir() {
+    if (existsSync(join('app', 'i18n')))
+        return join('app', 'i18n');
+    return existsSync(join('src', 'i18n')) ? join('src', 'i18n') : 'i18n';
+}
+function backupStamp(now = new Date()) {
+    const part = (n) => String(n).padStart(2, '0');
+    return `${now.getFullYear()}${part(now.getMonth() + 1)}${part(now.getDate())}-${part(now.getHours())}${part(now.getMinutes())}${part(now.getSeconds())}`;
+}
+function copyTree(src, dest) {
+    mkdirSync(dest, { recursive: true });
+    for (const entry of readdirSync(src, { withFileTypes: true })) {
+        if (entry.name === '.backup')
+            continue;
+        const from = join(src, entry.name);
+        const to = join(dest, entry.name);
+        if (entry.isDirectory())
+            copyTree(from, to);
+        else if (entry.isFile())
+            copyFileSync(from, to);
+    }
+}
+function backupExisting(dir) {
+    const base = join(dir, '.backup', backupStamp());
+    let dest = base;
+    for (let n = 2; existsSync(dest); n++)
+        dest = `${base}-${n}`;
+    copyTree(dir, dest);
+    return relative(process.cwd(), dest);
+}
 function init(args) {
     const force = args.includes('--force');
-    const positional = args.filter((arg) => arg !== '--force');
+    const backup = args.includes('--no-backup') === false;
+    const positional = args.filter((arg) => arg !== '--force' && arg !== '--no-backup');
     for (const arg of positional) {
         if (arg.startsWith('-')) {
             console.error('yuc-i18n: unknown option ' + arg);
@@ -61,16 +149,32 @@ function init(args) {
         console.error('yuc-i18n: init takes at most one directory');
         return 1;
     }
-    const dir = resolve(positional[0] ?? 'i18n');
+    const dir = resolve(positional[0] ?? (isNuxtAppLayout() ? join('app', 'i18n') : isSrcLayout() ? join('src', 'i18n') : 'i18n'));
+    const framework = detectFramework();
+    if (framework !== undefined)
+        console.log('detected ' + framework + ', wiring index.ts for it');
     const plans = [
         { file: join(dir, 'config.ts'), content: CONFIG_TS },
-        { file: join(dir, 'index.ts'), content: INDEX_TS },
+        { file: join(dir, 'index.ts'), content: indexTs(framework) },
         { file: join(dir, 'dictionaries', 'en.json'), content: EMPTY_DICT },
         { file: join(dir, 'dictionaries', 'zh.json'), content: EMPTY_DICT },
     ];
+    const willWrite = plans.some((plan) => {
+        if (existsSync(plan.file) === false)
+            return true;
+        if (plan.file.endsWith('.json'))
+            return false;
+        return force;
+    });
+    if (backup && willWrite && existsSync(dir))
+        console.log('backup ' + backupExisting(dir));
     for (const plan of plans) {
         const shown = relative(process.cwd(), plan.file);
         if (existsSync(plan.file)) {
+            if (plan.file.endsWith('.json')) {
+                console.log('skip ' + shown + ' (exists; your content is kept)');
+                continue;
+            }
             if (force === false) {
                 console.log('skip ' + shown + ' (exists; pass --force to overwrite)');
                 continue;
@@ -83,7 +187,7 @@ function init(args) {
     return 0;
 }
 function loadDictionaries(dir, defaultLocale) {
-    const root = resolve(dir ?? 'i18n');
+    const root = resolve(dir ?? autoDir());
     const nested = join(root, 'dictionaries');
     const dictDir = existsSync(nested) ? nested : root;
     const shown = relative(process.cwd(), dictDir);
@@ -376,7 +480,7 @@ function pseudo(args) {
     return 0;
 }
 const KEY_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.vue']);
-const KEY_SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.next', '.nuxt', 'coverage', 'build']);
+const KEY_SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.next', '.nuxt', 'coverage', 'build', '.backup']);
 function sourceFiles(root) {
     const out = [];
     const visit = (dir) => {

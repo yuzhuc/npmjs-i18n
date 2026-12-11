@@ -24,6 +24,7 @@ export declare function stripLocale<L extends string, M extends MessagesByLocale
     locale: L;
     path: string;
 } | null;
+export declare function resolveClientLocale<L extends string, M extends MessagesByLocale<L>, D extends L = L>(i18n: I18n<L, M, D>, pathname: string, languages?: readonly string[] | string | null, options?: NegotiateOptions): L;
 export type SwitchLocaleOptions = {
     trailingSlash?: TrailingSlash;
     landingPath?: string;

@@ -8,6 +8,7 @@ exports.normalizeLocalePath = normalizeLocalePath;
 exports.planLocaleRedirect = planLocaleRedirect;
 exports.normalizeLanding = normalizeLanding;
 exports.stripLocale = stripLocale;
+exports.resolveClientLocale = resolveClientLocale;
 exports.switchLocalePath = switchLocalePath;
 exports.normalizeHost = normalizeHost;
 exports.schemeOf = schemeOf;
@@ -183,6 +184,16 @@ function stripLocale(i18n, pathname) {
         return null;
     const rest = pathname.slice(first.length + 1);
     return { locale: declared, path: rest === '' ? '/' : rest };
+}
+function resolveClientLocale(i18n, pathname, languages, options = {}) {
+    const prefixed = stripLocale(i18n, pathname);
+    if (prefixed !== null)
+        return prefixed.locale;
+    if (languages === undefined) {
+        languages = typeof navigator === 'undefined' ? null : navigator.languages.join(',');
+    }
+    const header = typeof languages === 'string' || languages === null ? languages : languages.join(',');
+    return negotiateLocale(i18n, header, options);
 }
 function switchLocalePath(i18n, pathname, locale, options = {}) {
     const normalized = normalizeLocalePath(i18n, pathname) ?? pathname;
