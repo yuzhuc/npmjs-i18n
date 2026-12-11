@@ -8,8 +8,11 @@ import { fileURLToPath } from 'node:url'
 
 const CLI = fileURLToPath(new URL('../dist/esm/cli.js', import.meta.url))
 
-function run(args, cwd) {
-  return execFileSync(process.execPath, [CLI, ...args], { cwd, encoding: 'utf8' })
+function run(args, cwd, input) {
+  const full = args[0] === 'init' && args.includes('--framework') === false
+    ? [...args, '--framework', 'react']
+    : args
+  return execFileSync(process.execPath, [CLI, ...full], { cwd, encoding: 'utf8', input })
 }
 
 function freshDir() {
@@ -56,6 +59,10 @@ test('init rejects unknown options and extra directories', () => {
   const dir = freshDir()
   assert.throws(() => run(['init', '--nope'], dir))
   assert.throws(() => run(['init', 'a', 'b'], dir))
+  assert.throws(() => run(['init', '--framework', 'svelte'], dir))
+  assert.throws(() => run(['init', '--framework'], dir))
+  assert.throws(() => run(['init', '--render', 'edge'], dir))
+  assert.throws(() => run(['init', '--framework', 'vue', '--render', 'static'], dir))
 })
 
 test('a bare call prints usage', () => {
@@ -345,9 +352,8 @@ test('check defaults to app/i18n when it exists', () => {
 test('init wires index.ts for a Next.js app', () => {
   const dir = freshDir()
   mkdirSync(join(dir, 'src', 'app'), { recursive: true })
-  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"next":"16.0.0"}}')
-  const out = run(['init'], dir)
-  assert.match(out, /detected next/)
+  const out = run(['init', '--framework', 'next', '--render', 'server'], dir)
+  assert.match(out, /scaffolding for next/)
   const index = readFileSync(join(dir, 'src', 'i18n', 'index.ts'), 'utf8')
   assert.match(index, /from '@yuzhuc\/i18n\/next'/)
   assert.match(index, /localeMetadata/)
@@ -358,35 +364,16 @@ test('init wires index.ts for a Nuxt app', () => {
   const dir = freshDir()
   mkdirSync(join(dir, 'app', 'pages'), { recursive: true })
   writeFileSync(join(dir, 'nuxt.config.ts'), 'export default {}\n')
-  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"nuxt":"4.0.0"}}')
-  const out = run(['init'], dir)
-  assert.match(out, /detected nuxt/)
+  const out = run(['init', '--framework', 'nuxt', '--render', 'server'], dir)
+  assert.match(out, /scaffolding for nuxt/)
   const index = readFileSync(join(dir, 'app', 'i18n', 'index.ts'), 'utf8')
   assert.match(index, /from '@yuzhuc\/i18n\/nuxt'/)
   assert.match(index, /from '@yuzhuc\/i18n\/head'/)
 })
 
-test('init falls back to the generic index without a manifest', () => {
-  const dir = freshDir()
-  const out = run(['init'], dir)
-  assert.doesNotMatch(out, /detected/)
-  const index = readFileSync(join(dir, 'i18n', 'index.ts'), 'utf8')
-  assert.doesNotMatch(index, /i18n\/next/)
-  assert.match(index, /defineI18n\(\{ locales, defaultLocale, messages/)
-})
-
-test('init prefers the framework over its UI library', () => {
-  const dir = freshDir()
-  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"next":"16.0.0","react":"19.0.0"}}')
-  const out = run(['init'], dir)
-  assert.match(out, /detected next/)
-  assert.doesNotMatch(out, /detected react/)
-})
-
 test('init keeps a root-mode Next.js app at the root i18n', () => {
   const dir = freshDir()
   mkdirSync(join(dir, 'app', '[locale]'), { recursive: true })
-  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"next":"16.0.0"}}')
   run(['init'], dir)
   assert.equal(existsSync(join(dir, 'i18n', 'config.ts')), true)
   assert.equal(existsSync(join(dir, 'app', 'i18n')), false)
@@ -396,7 +383,6 @@ test('init keeps a root-mode Nuxt app at the root i18n', () => {
   const dir = freshDir()
   mkdirSync(join(dir, 'pages'), { recursive: true })
   writeFileSync(join(dir, 'nuxt.config.ts'), 'export default {}\n')
-  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"nuxt":"4.0.0"}}')
   run(['init'], dir)
   assert.equal(existsSync(join(dir, 'i18n', 'config.ts')), true)
 })
@@ -451,20 +437,17 @@ test('init keeps multiple backups side by side', () => {
   assert.equal(readdirSync(join(dir, 'i18n', '.backup')).length, 2)
 })
 
-test('init writes a README documenting the import groups', () => {
+test('init writes a README documenting the framework imports', () => {
   const dir = freshDir()
   run(['init'], dir)
   const readme = readFileSync(join(dir, 'i18n', 'README.md'), 'utf8')
   assert.match(readme, /## Import from here/)
   assert.match(readme, /@yuzhuc\/i18n\/seo/)
   assert.match(readme, /switchLocalePath/)
-  assert.match(readme, /localeHead/)
-  assert.match(readme, /@yuzhuc\/i18n\/format/)
-  assert.match(readme, /@yuzhuc\/i18n\/ssr/)
-  assert.match(readme, /@yuzhuc\/i18n\/next/)
-  assert.match(readme, /@yuzhuc\/i18n\/nuxt/)
+  assert.match(readme, /@yuzhuc\/i18n\/react/)
+  assert.doesNotMatch(readme, /@yuzhuc\/i18n\/next/)
+  assert.doesNotMatch(readme, /@yuzhuc\/i18n\/vue/)
   assert.match(readme, /localeParam/)
-  assert.match(readme, /README_zh\.md/)
   assert.match(readme, /## Add a language/)
   assert.match(readme, /## Commands/)
 })
@@ -473,8 +456,7 @@ test('init scaffolds a Nuxt plugin for the app layout', () => {
   const dir = freshDir()
   mkdirSync(join(dir, 'app', 'pages'), { recursive: true })
   writeFileSync(join(dir, 'nuxt.config.ts'), 'export default {}\n')
-  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"nuxt":"4.0.0"}}')
-  const out = run(['init'], dir)
+  const out = run(['init', '--framework', 'nuxt', '--render', 'server'], dir)
   assert.match(out, /wrote .*plugins.*i18n\.ts/)
   const plugin = readFileSync(join(dir, 'app', 'plugins', 'i18n.ts'), 'utf8')
   assert.match(plugin, /createNuxtI18nPlugin/)
@@ -486,8 +468,7 @@ test('init scaffolds a Nuxt plugin at the root layout', () => {
   const dir = freshDir()
   mkdirSync(join(dir, 'pages'), { recursive: true })
   writeFileSync(join(dir, 'nuxt.config.ts'), 'export default {}\n')
-  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"nuxt":"4.0.0"}}')
-  run(['init'], dir)
+  run(['init', '--framework', 'nuxt', '--render', 'server'], dir)
   assert.equal(existsSync(join(dir, 'plugins', 'i18n.ts')), true)
   assert.equal(existsSync(join(dir, 'i18n', 'config.ts')), true)
 })
@@ -496,19 +477,17 @@ test('init never overwrites the Nuxt plugin', () => {
   const dir = freshDir()
   mkdirSync(join(dir, 'app', 'pages'), { recursive: true })
   writeFileSync(join(dir, 'nuxt.config.ts'), 'export default {}\n')
-  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"nuxt":"4.0.0"}}')
-  run(['init'], dir)
+  run(['init', '--framework', 'nuxt', '--render', 'server'], dir)
   const target = join(dir, 'app', 'plugins', 'i18n.ts')
   writeFileSync(target, '// custom\n')
-  const out = run(['init', '--force'], dir)
+  const out = run(['init', '--framework', 'nuxt', '--render', 'server', '--force'], dir)
   assert.match(out, /skip .*plugins.*i18n\.ts/)
   assert.equal(readFileSync(target, 'utf8'), '// custom\n')
 })
 
 test('init writes no plugin for other frameworks', () => {
   const dir = freshDir()
-  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"next":"16.0.0"}}')
-  run(['init'], dir)
+  run(['init', '--framework', 'next', '--render', 'server'], dir)
   assert.equal(existsSync(join(dir, 'plugins', 'i18n.ts')), false)
   assert.equal(existsSync(join(dir, 'app', 'plugins', 'i18n.ts')), false)
   assert.equal(existsSync(join(dir, 'i18n', 'README.md')), true)
@@ -518,8 +497,7 @@ test('init scaffolds head.ts for a Nuxt app', () => {
   const dir = freshDir()
   mkdirSync(join(dir, 'app', 'pages'), { recursive: true })
   writeFileSync(join(dir, 'nuxt.config.ts'), 'export default {}\n')
-  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"nuxt":"4.0.0"}}')
-  run(['init'], dir)
+  run(['init', '--framework', 'nuxt', '--render', 'server'], dir)
   const head = readFileSync(join(dir, 'app', 'i18n', 'head.ts'), 'utf8')
   assert.match(head, /useLocalePageMeta/)
   assert.match(head, /localeHead/)
@@ -530,32 +508,30 @@ test('init scaffolds head.ts for a Nuxt app', () => {
 
 test('init writes no head for Next', () => {
   const next = freshDir()
-  writeFileSync(join(next, 'package.json'), '{"dependencies":{"next":"16.0.0"}}')
-  run(['init'], next)
+  run(['init', '--framework', 'next', '--render', 'server'], next)
   assert.equal(existsSync(join(next, 'i18n', 'head.ts')), false)
 })
 
 test('init writes framework-specific READMEs', () => {
   const next = freshDir()
-  writeFileSync(join(next, 'package.json'), '{"dependencies":{"next":"16.0.0"}}')
-  run(['init'], next)
+  run(['init', '--framework', 'next', '--render', 'server'], next)
   const nextReadme = readFileSync(join(next, 'i18n', 'README.md'), 'utf8')
-  assert.match(nextReadme, /for \*\*next\*\*/)
+  assert.match(nextReadme, /for \*\*next\*\* \(server\)/)
   assert.match(nextReadme, /@yuzhuc\/i18n\/next/)
   assert.doesNotMatch(nextReadme, /@yuzhuc\/i18n\/nuxt/)
   assert.doesNotMatch(nextReadme, /@yuzhuc\/i18n\/vue/)
   assert.doesNotMatch(nextReadme, /useLocalePageMeta/)
   assert.doesNotMatch(nextReadme, /head\.ts/)
   const nextZh = readFileSync(join(next, 'i18n', 'README_zh.md'), 'utf8')
-  assert.match(nextZh, /\*\*next\*\*/)
+  assert.match(nextZh, /\*\*next\*\* 专版·服务端导出/)
   assert.doesNotMatch(nextZh, /useLocalePageMeta/)
   assert.doesNotMatch(nextZh, /@yuzhuc\/i18n\/nuxt/)
   const nuxt = freshDir()
   mkdirSync(join(nuxt, 'app', 'pages'), { recursive: true })
   writeFileSync(join(nuxt, 'nuxt.config.ts'), 'export default {}\n')
-  writeFileSync(join(nuxt, 'package.json'), '{"dependencies":{"nuxt":"4.0.0"}}')
-  run(['init'], nuxt)
+  run(['init', '--framework', 'nuxt', '--render', 'static'], nuxt)
   const nuxtReadme = readFileSync(join(nuxt, 'app', 'i18n', 'README.md'), 'utf8')
+  assert.match(nuxtReadme, /for \*\*nuxt\*\* \(static\)/)
   assert.match(nuxtReadme, /useLocalePageMeta/)
   assert.match(nuxtReadme, /head\.ts extra/)
   assert.doesNotMatch(nuxtReadme, /@yuzhuc\/i18n\/next/)
@@ -572,4 +548,82 @@ test('init writes a Chinese README twin', () => {
   assert.match(zh, /switchLocalePath/)
   assert.match(zh, /## 加语言/)
   assert.match(zh, /## 命令/)
+})
+
+test('init asks for framework and render over piped stdin', () => {
+  const dir = freshDir()
+  const out = execFileSync(process.execPath, [CLI, 'init'], { cwd: dir, encoding: 'utf8', input: 'nuxt\nstatic\n' })
+  assert.match(out, /scaffolding for nuxt \(static\)/)
+  assert.equal(existsSync(join(dir, 'i18n', 'templates', 'nginx.conf')), true)
+  assert.equal(existsSync(join(dir, 'i18n', 'head.ts')), true)
+})
+
+test('init takes numbers for the piped answers', () => {
+  const dir = freshDir()
+  const out = execFileSync(process.execPath, [CLI, 'init'], { cwd: dir, encoding: 'utf8', input: '1\n2\n' })
+  assert.match(out, /scaffolding for next \(static\)/)
+  assert.equal(existsSync(join(dir, 'i18n', 'templates', 'next.config.ts')), true)
+})
+
+test('init asks only the missing question', () => {
+  const dir = freshDir()
+  const out = run(['init', '--framework', 'nuxt'], dir, 'server\n')
+  assert.match(out, /scaffolding for nuxt \(server\)/)
+  assert.equal(existsSync(join(dir, 'i18n', 'templates', 'nginx.conf')), false)
+})
+
+test('init errors when stdin cannot answer', () => {
+  try {
+    execFileSync(process.execPath, [CLI, 'init'], { cwd: freshDir(), encoding: 'utf8', input: '' })
+    assert.fail('init should have failed')
+  } catch (error) {
+    assert.match(error.stderr, /--framework/)
+  }
+  try {
+    run(['init', '--framework', 'next'], freshDir(), '')
+    assert.fail('init should have failed')
+  } catch (error) {
+    assert.match(error.stderr, /--render/)
+  }
+})
+
+test('init scaffolds render-aware templates for Next', () => {
+  const server = freshDir()
+  run(['init', '--framework', 'next', '--render', 'server'], server)
+  assert.equal(existsSync(join(server, 'i18n', 'templates', 'tsconfig.json')), true)
+  assert.match(readFileSync(join(server, 'i18n', 'templates', '.env.example'), 'utf8'), /NEXT_PUBLIC_SITE_DOMAIN/)
+  assert.equal(existsSync(join(server, 'i18n', 'templates', 'next.config.ts')), false)
+  assert.equal(existsSync(join(server, 'i18n', 'templates', 'nginx.conf')), false)
+  const statik = freshDir()
+  run(['init', '--framework', 'next', '--render', 'static'], statik)
+  assert.match(readFileSync(join(statik, 'i18n', 'templates', 'next.config.ts'), 'utf8'), /output: 'export'/)
+  assert.match(readFileSync(join(statik, 'i18n', 'templates', 'nginx.conf'), 'utf8'), /\$uri\.html/)
+  const readme = readFileSync(join(statik, 'i18n', 'README.md'), 'utf8')
+  assert.match(readme, /for \*\*next\*\* \(static\)/)
+  assert.match(readme, /templates\/next\.config\.ts/)
+})
+
+test('init scaffolds render-aware templates for Nuxt', () => {
+  const server = freshDir()
+  run(['init', '--framework', 'nuxt', '--render', 'server'], server)
+  const serverConfig = readFileSync(join(server, 'i18n', 'templates', 'nuxt.config.ts'), 'utf8')
+  assert.match(serverConfig, /siteUrl/)
+  assert.doesNotMatch(serverConfig, /prerender/)
+  assert.equal(existsSync(join(server, 'i18n', 'templates', 'nginx.conf')), false)
+  const statik = freshDir()
+  run(['init', '--framework', 'nuxt', '--render', 'static'], statik)
+  assert.match(readFileSync(join(statik, 'i18n', 'templates', 'nuxt.config.ts'), 'utf8'), /prerender/)
+  assert.match(readFileSync(join(statik, 'i18n', 'templates', '.env.example'), 'utf8'), /NUXT_PUBLIC_SITE_URL/)
+  assert.match(readFileSync(join(statik, 'i18n', 'templates', 'nginx.conf'), 'utf8'), /\$uri\/index\.html/)
+})
+
+test('init scaffolds tsconfig and env templates for React and Vue', () => {
+  for (const fw of ['react', 'vue']) {
+    const dir = freshDir()
+    const out = run(['init', '--framework', fw], dir)
+    assert.match(out, new RegExp(`scaffolding for ${fw}`))
+    assert.match(readFileSync(join(dir, 'i18n', 'templates', 'tsconfig.json'), 'utf8'), /resolveJsonModule/)
+    assert.match(readFileSync(join(dir, 'i18n', 'templates', '.env.example'), 'utf8'), /VITE_SITE_URL/)
+    assert.equal(existsSync(join(dir, 'i18n', 'templates', 'nginx.conf')), false)
+  }
 })
