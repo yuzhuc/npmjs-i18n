@@ -26,6 +26,8 @@ import {
 } from './internal/dictionary.js'
 import { pseudoLocalize } from './internal/pseudo.js'
 import type { MessageTree } from './internal/types.js'
+import { templatesFor } from './cli-templates.js'
+import type { Framework, Render, TemplateFile } from './cli-templates.js'
 
 function usage(): string {
   return [
@@ -64,8 +66,6 @@ const CONFIG_TS = [
   '} as const',
   '',
 ].join('\n')
-
-type Framework = 'next' | 'nuxt' | 'react' | 'vue'
 
 const INDEX_BASE = [
   'import { defineI18n } from \'@yuzhuc/i18n\'',
@@ -425,210 +425,23 @@ const HEAD_TS = [
   '',
 ].join('\n')
 
-type Render = 'server' | 'static'
-type TemplateFile = { name: string; dest: string; content: string }
-
-/** Merge snippet: JSON dictionary imports need this under tsc. */
-const TSCONFIG_JSON = [
-  '{',
-  '  "compilerOptions": {',
-  '    "resolveJsonModule": true',
-  '  }',
-  '}',
-  '',
-].join('\n')
-
-/** Bare site domain; the app code adds https://. */
-const ENV_NEXT = [
-  '# Bare site domain for canonical / hreflang / sitemap absolute URLs.',
-  '# Domain only, no scheme: example.com (the code adds https://).',
-  '# Leave empty for relative URLs.',
-  'NEXT_PUBLIC_SITE_DOMAIN=',
-  '',
-].join('\n')
-
-/** Site origin for canonical / hreflang; getBaseUrl takes both forms. */
-const ENV_NUXT = [
-  '# 站点域名：canonical / hreflang / og:image / sitemap 用它拼绝对地址。',
-  '# 两种写法都认：example.com 或 https://example.com（内部补 https://、去尾斜杠）。',
-  '# 服务端版是运行时读取，改完重启即可；留空则输出相对地址。',
-  'NUXT_PUBLIC_SITE_URL=',
-  '',
-].join('\n')
-
-/** Site origin; read it with getBaseUrl(), which takes both forms. */
-const ENV_VITE = [
-  '# Site domain for canonical / hreflang / sitemap absolute URLs.',
-  '# example.com or https://example.com both work (read it with getBaseUrl()).',
-  '# Leave empty for relative URLs.',
-  'VITE_SITE_URL=',
-  '',
-].join('\n')
-
-/** Static export switch. Server rendering needs none of this. */
-const NEXT_CONFIG_STATIC = [
-  '// Reference only: merge into your root next.config.ts for a static export',
-  '// (`output: \'export\'`). Server rendering does not need this file.',
-  'import type { NextConfig } from \'next\'',
-  '',
-  'const nextConfig: NextConfig = {',
-  '  output: \'export\',',
-  '  images: { unoptimized: true },',
-  '}',
-  '',
-  'export default nextConfig',
-  '',
-].join('\n')
-
-/** Static hosting for a Next export (.html files). Static only. */
-const NGINX_NEXT = [
-  '# 静态站 nginx 配置：友好 URL + 缓存 + 压缩',
-  'server {',
-  '    listen 80;',
-  '    server_name _;',
-  '    root /usr/share/nginx/html;',
-  '    index index.html;',
-  '',
-  '    # 去掉尾部斜杠：/en/dashboard/ -> /en/dashboard',
-  '    # 否则 try_files 的 $uri/ 会命中 out/en/dashboard/ 目录，而目录里没有 index.html，返回 403',
-  '    location ~ ^/(.+)/$ {',
-  '        return 301 /$1$is_args$args;',
-  '    }',
-  '',
-  '    # 友好 URL：/en/dashboard -> /en/dashboard.html；未知路径 404；HTML 短缓存（页面更新即时生效）',
-  '    location / {',
-  '        try_files $uri $uri.html $uri/ =404;',
-  '        error_page 404 /404.html;',
-  '        add_header Cache-Control "public, max-age=0, must-revalidate";',
-  '    }',
-  '',
-  '    # 带 hash 的静态资源（JS/CSS/图片/字体）：immutable 一年，二次访问零请求',
-  '    location ~* \\.(?:js|css|woff2?|png|jpe?g|gif|svg|ico|webp)$ {',
-  '        try_files $uri =404;',
-  '        expires 1y;',
-  '        add_header Cache-Control "public, immutable";',
-  '    }',
-  '',
-  '    # 压缩文本类资源，加速首屏传输（含 3D JS）',
-  '    gzip on;',
-  '    gzip_comp_level 5;',
-  '    gzip_min_length 256;',
-  '    gzip_types text/css text/plain text/xml application/json application/javascript image/svg+xml;',
-  '    gzip_vary on;',
-  '}',
-  '',
-].join('\n')
-
-/** Static hosting for a Nuxt export (directory pages). Static only. */
-const NGINX_NUXT = [
-  '# 静态站 nginx 配置：目录式页面 + 404 + 缓存 + 压缩',
-  'server {',
-  '    listen 80;',
-  '    server_name _;',
-  '    root /usr/share/nginx/html;',
-  '    index index.html;',
-  '',
-  '    # Nuxt 产出的是目录式页面（zh/dashboard/index.html），所以直接找 $uri/index.html，',
-  '    # 而不是像 Next 那样找 $uri.html；最后才退回目录，触发 nginx 自己的尾斜杠跳转。',
-  '    location / {',
-  '        try_files $uri $uri/index.html $uri/ =404;',
-  '        error_page 404 /404.html;',
-  '        # 页面短缓存：语言跳转页和 404 改了要立刻生效',
-  '        add_header Cache-Control "public, max-age=0, must-revalidate";',
-  '    }',
-  '',
-  '    # 带 hash 的构建资源：immutable 一年，二次访问零请求',
-  '    location /_nuxt/ {',
-  '        try_files $uri =404;',
-  '        expires 1y;',
-  '        add_header Cache-Control "public, immutable";',
-  '    }',
-  '',
-  '    location ~* \\.(?:png|jpe?g|gif|svg|ico|webp|woff2?)$ {',
-  '        try_files $uri =404;',
-  '        expires 1y;',
-  '        add_header Cache-Control "public, immutable";',
-  '    }',
-  '',
-  '    # 压缩文本类资源，加速首屏传输',
-  '    gzip on;',
-  '    gzip_comp_level 5;',
-  '    gzip_min_length 256;',
-  '    gzip_types text/css text/plain text/xml application/json application/javascript image/svg+xml application/manifest+json;',
-  '    gzip_vary on;',
-  '}',
-  '',
-].join('\n')
-
-const TSCONFIG: TemplateFile = { name: 'tsconfig.json', dest: 'merge into `tsconfig.json`', content: TSCONFIG_JSON }
-const ENV_NEXT_FILE: TemplateFile = { name: '.env.example', dest: 'merge into `.env`', content: ENV_NEXT }
-const ENV_NUXT_FILE: TemplateFile = { name: '.env.example', dest: 'merge into `.env`', content: ENV_NUXT }
-const ENV_VITE_FILE: TemplateFile = { name: '.env.example', dest: 'merge into `.env`', content: ENV_VITE }
-const NEXT_CONFIG_STATIC_FILE: TemplateFile = { name: 'next.config.ts', dest: 'merge into root `next.config.ts`', content: NEXT_CONFIG_STATIC }
-const NGINX_NEXT_FILE: TemplateFile = { name: 'nginx.conf', dest: 'static hosting (project root, see Dockerfile)', content: NGINX_NEXT }
-const NGINX_NUXT_FILE: TemplateFile = { name: 'nginx.conf', dest: 'static hosting (project root, see Dockerfile)', content: NGINX_NUXT }
-
-/** nuxt.config.ts reference: site URL always, prerender routes for static only. */
-function nuxtConfigTs(render: Render): string {
-  const lines = [
-    '// Reference only: merge the i18n parts into your root nuxt.config.ts,',
-    '// never copy this file over it. Assumes the default init layout.',
-  ]
-  if (render === 'static') {
-    lines.push(
-      "import { createSsgPlan } from '@yuzhuc/i18n/render'",
-      "import { i18n } from './app/i18n' // './i18n' without the app/ layout",
-      '',
-      '// Static export only (`nuxt generate`): every URL must exist after the build.',
-      '// List every page route here, without locale prefixes.',
-      "const plan = createSsgPlan(i18n, { paths: ['/', '/home'] })",
-      'const prerenderRoutes = [',
-      "  '/',",
-      '  ...i18n.locales.map((locale) => `/${locale}`),',
-      '  ...plan.routes,',
-      "  '/sitemap.xml',",
-      "  '/robots.txt',",
-      "  '/site.webmanifest',",
-      ']',
-      '',
-    )
-  }
-  lines.push(
-    '// https://nuxt.com/docs/api/configuration/nuxt-config',
-    'export default defineNuxtConfig({',
-    "  compatibilityDate: '2025-07-15',",
-    '  runtimeConfig: {',
-    '    public: {',
-    '      // Canonical / hreflang / sitemap origin; relative URLs if left empty.',
-    "      siteUrl: '',",
-    '    },',
-    '  },',
-  )
-  if (render === 'static') {
-    lines.push('  // Server rendering leaves this block out.', '  nitro: { prerender: { routes: prerenderRoutes } },')
-  }
-  lines.push('})', '')
-  return lines.join('\n')
-}
-
-/** Copy-paste references per framework and render mode. Manually merged, never placed. */
-function templatesFor(framework: Framework, render: Render | undefined): TemplateFile[] {
-  if (framework === 'next') {
-    return render === 'static' ? [TSCONFIG, ENV_NEXT_FILE, NEXT_CONFIG_STATIC_FILE, NGINX_NEXT_FILE] : [TSCONFIG, ENV_NEXT_FILE]
-  }
-  if (framework === 'nuxt') {
-    const config: TemplateFile = { name: 'nuxt.config.ts', dest: 'merge into root `nuxt.config.ts`', content: nuxtConfigTs(render ?? 'server') }
-    return render === 'static' ? [config, ENV_NUXT_FILE, NGINX_NUXT_FILE] : [config, ENV_NUXT_FILE]
-  }
-  return [TSCONFIG, ENV_VITE_FILE]
-}
-
 /** The templates/ section: file, real destination. */
+/** `(needs `a`, `b`)`: the config.ts fields a template imports. Empty when none. */
+function needsSuffix(tpl: TemplateFile, lang: ReadmeLang): string {
+  if (tpl.needs === undefined) return ''
+  const names = tpl.needs.map((name) => `\`${name}\``).join(lang === 'en' ? ', ' : '、')
+  return lang === 'en' ? ` (needs ${names})` : `（需 ${names}）`
+}
+
 function templatesMd(framework: Framework, render: Render | undefined, lang: ReadmeLang): string[] {
   const head = lang === 'en'
     ? ['## templates', '', 'Copy-paste references, never imported. Merge each into the real file instead of overwriting it:', '']
     : ['## templates', '', '复制即用的参考，从未被 import。合并进真实文件，不要直接覆盖：', '']
-  return [...head, ...templatesFor(framework, render).map((tpl) => `- \`templates/${tpl.name}\` → ${tpl.dest}`), '']
+  const note = lang === 'en'
+    ? 'A `(needs x)` suffix names the `config.ts` fields the file imports (see `config.ts fields`). `app/`-prefixed destinations drop the prefix without the app/ layout.'
+    : '（需 x）后缀列出该文件用的 `config.ts` 字段（见 `config.ts 字段`）。没有 app/ 目录布局时，去掉目标路径的 `app/` 前缀。'
+  const item = (tpl: TemplateFile): string => `- \`templates/${tpl.name}\` → ${tpl.dest}` + needsSuffix(tpl, lang)
+  return [...head, note, '', ...templatesFor(framework, render).map(item), '']
 }
 
 /**

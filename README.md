@@ -46,13 +46,13 @@ i18n/
   index.ts           # defineI18n 接线，export i18n
   README.md          # 布局、导入分组、加语言步骤
   README_zh.md       # 中文版
-  templates/         # 该框架×渲染方式的配置参考
+  templates/         # 复制即用的参考：配置 + 路由/中间件/页面代码
   dictionaries/
     en.json          # 空字典，自己填
     zh.json          # 空字典，自己填
 ```
 
-已存在的文件默认跳过；`--force` 只覆盖模板文件（字典永远不覆盖，你的内容不会丢）。覆盖写之前会先把现状拷到 `.backup/<时间戳>/`，`--no-backup` 可跳过这步。生成之后按下面接你用的框架。`init` 用 `--framework <next|nuxt|react|vue>` 指定框架（没给就在终端问，脚本里必须给），Next/Nuxt 再用 `--render <server|static>` 指定服务端还是静态导出（同样可交互问）。框架决定 `index.ts` 里 re-export 哪些 helper，页面只从一个模块 import。不传目录时 `init` 跟着项目布局走：Nuxt 4 的 `app/` 布局进 `app/i18n`，源码在 `src/` 下（Next `src/app`、Vite、Vue）进 `src/i18n`，否则放根 `i18n/`；其它命令默认读已存在的那个。：Nuxt 多写一个 `plugins/i18n.ts`（`app/` 布局写进 `app/plugins/i18n.ts`），负责安装 `i18n` 并在开发期查字典；该文件永不覆盖，`--force` 也跳过。Nuxt 还多一个 `head.ts`（自包含的 `useLocalePageMeta`，已从 `index.ts` re-export）。生成的 `README.md`/`README_zh.md` 按框架出内容：各写各的入口。`templates/` 里是复制即用的配置参考（tsconfig、env，静态导出还有 next.config / nuxt prerender / nginx）；合并进真实文件，它们从不自动放置。
+已存在的文件默认跳过；`--force` 只覆盖模板文件（字典永远不覆盖，你的内容不会丢）。覆盖写之前会先把现状拷到 `.backup/<时间戳>/`，`--no-backup` 可跳过这步。生成之后按下面接你用的框架。`init` 用 `--framework <next|nuxt|react|vue>` 指定框架（没给就在终端问，脚本里必须给），Next/Nuxt 再用 `--render <server|static>` 指定服务端还是静态导出（同样可交互问）。框架决定 `index.ts` 里 re-export 哪些 helper，页面只从一个模块 import。不传目录时 `init` 跟着项目布局走：Nuxt 4 的 `app/` 布局进 `app/i18n`，源码在 `src/` 下（Next `src/app`、Vite、Vue）进 `src/i18n`，否则放根 `i18n/`；其它命令默认读已存在的那个。：Nuxt 多写一个 `plugins/i18n.ts`（`app/` 布局写进 `app/plugins/i18n.ts`），负责安装 `i18n` 并在开发期查字典；该文件永不覆盖，`--force` 也跳过。Nuxt 还多一个 `head.ts`（自包含的 `useLocalePageMeta`，已从 `index.ts` re-export）。生成的 `README.md`/`README_zh.md` 按框架出内容：各写各的入口。`templates/` 里是复制即用的参考：配置（tsconfig、env，静态导出还有 next.config / nuxt prerender / nginx）加上新项目缺的 i18n 代码（proxy/中间件、语言布局、跳转页、sitemap/robots/manifest、404、页示例）；合并进真实文件，它们从不自动放置。生成的 `## templates` 列表里（需 x）后缀点名该文件用的 `config.ts` 字段。
 
 ```sh
 npx yuc-i18n check [dir] [--default <locale>]

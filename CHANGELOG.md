@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+- CLI。`init` 的 `templates/` 从纯配置扩展为全量 i18n 参考：Next（`proxy.ts`、`[language]` 布局/页示例、`(root)` 跳转链、sitemap/robots/manifest、404 双件）与 Nuxt（server 中间件、routes ×3、`app.vue`/`error.vue`、页示例、静态跳转页），静态导出不含 proxy/中间件（运行时不存在）
+- CLI。模板按渲染模式出变体（`dynamicParams`/`force-static` 只进 static）；README `## templates` 新增 `(needs x)`/`（需 x）` 后缀点名所需 `config.ts` 字段
+- CLI。模板全部搬进 `src/cli-templates.ts` 新模块（构建与发布文件不变）
+
 ## 0.4.0
 - CLI：`init` 改手动选框架（`--framework <next|nuxt|react|vue>`；没给就在终端问，脚本里必须给；自动探测删除）
 - CLI：next/nuxt 再选渲染方式（`--render <server|static>`；同样可交互问）
