@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+- CLI：Nuxt 多生成 `head.ts`（自包含最小版 `useLocalePageMeta`，app 配置走 `extra` 参数），`index.ts` 为 Nuxt 加一行 re-export
+- CLI：Next 多生成 `proxy.ts`（`src/` 布局进 `src/proxy.ts`）；与 Nuxt 插件一样永不覆盖
+
 ## 0.3.1
 - CLI：`init` 多生成 `README.md`（布局表 + 各 re-export 分组名单 + 加语言 3 步 + 命令速查）
 - CLI：Nuxt 多生成 `plugins/i18n.ts`（`app/` 布局进 `app/plugins`，含开发期 `checkMessages`）；该文件永不覆盖（`--force` 也跳过，删掉重跑即可再生成）
