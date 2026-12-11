@@ -38,18 +38,19 @@ npm i @yuzhuc/i18n
 npx yuc-i18n init [dir] [--force]
 ```
 
-在目标目录（默认 `./i18n`）生成四个框架无关的文件：
+在目标目录（默认 `./i18n`）生成五个框架无关的文件：
 
 ```
 i18n/
   config.ts          # locales / defaultLocale / displayNames
   index.ts           # defineI18n 接线，export i18n
+  README.md          # 布局、导入分组、加语言步骤
   dictionaries/
     en.json          # 空字典，自己填
     zh.json          # 空字典，自己填
 ```
 
-已存在的文件默认跳过；`--force` 只覆盖模板文件（字典永远不覆盖，你的内容不会丢）。覆盖写之前会先把现状拷到 `.backup/<时间戳>/`，`--no-backup` 可跳过这步。生成之后按下面接你用的框架。`init` 还会读 `package.json`：检测到 Next/Nuxt/React/Vue 依赖就把该框架的常用函数也 re-export 进 `index.ts`，页面只从一个模块 import。不传目录时 `init` 跟着项目布局走：Nuxt 4 的 `app/` 布局进 `app/i18n`，源码在 `src/` 下（Next `src/app`、Vite、Vue）进 `src/i18n`，否则放根 `i18n/`；其它命令默认读已存在的那个。
+已存在的文件默认跳过；`--force` 只覆盖模板文件（字典永远不覆盖，你的内容不会丢）。覆盖写之前会先把现状拷到 `.backup/<时间戳>/`，`--no-backup` 可跳过这步。生成之后按下面接你用的框架。`init` 还会读 `package.json`：检测到 Next/Nuxt/React/Vue 依赖就把该框架的常用函数也 re-export 进 `index.ts`，页面只从一个模块 import。不传目录时 `init` 跟着项目布局走：Nuxt 4 的 `app/` 布局进 `app/i18n`，源码在 `src/` 下（Next `src/app`、Vite、Vue）进 `src/i18n`，否则放根 `i18n/`；其它命令默认读已存在的那个。：Nuxt 多写一个 `plugins/i18n.ts`（`app/` 布局写进 `app/plugins/i18n.ts`），负责安装 `i18n` 并在开发期查字典；该文件永不覆盖，`--force` 也跳过。
 
 ```sh
 npx yuc-i18n check [dir] [--default <locale>]

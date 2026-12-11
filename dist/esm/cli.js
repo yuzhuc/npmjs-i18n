@@ -11,7 +11,7 @@ function usage() {
         '       yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]',
         '       yuc-i18n keys [dir] [--source <dir>] [--default <locale>]',
         '',
-        '  init     scaffold config.ts, index.ts and empty dictionaries',
+        '  init     scaffold config.ts, index.ts, README.md and empty dictionaries',
         '  check    report missing keys and placeholder drift (exit 1 on problems)',
         '  sync     fill missing keys from the default locale (preview unless --write)',
         '  pseudo   scaffold an accented pseudo locale for screenshot passes',
@@ -95,6 +95,70 @@ function indexTs(framework) {
     return lines.join('\n');
 }
 const EMPTY_DICT = '{}\n';
+const README_MD = [
+    '# i18n',
+    '',
+    'Scaffolded by `yuc-i18n init`. Everything imports from `./index.ts`, so adding',
+    'a locale or swapping a helper touches one directory.',
+    '',
+    '## Layout',
+    '',
+    '| File | What lives here |',
+    '| --- | --- |',
+    '| `config.ts` | `locales`, `defaultLocale`, `displayNames` \u2014 the source of truth for languages |',
+    '| `index.ts` | the `i18n` instance plus framework helpers, re-exported in one place |',
+    '| `dictionaries/*.json` | one file per locale; keys must match exactly |',
+    '| `../plugins/i18n.ts` | Nuxt only: the plugin that installs `i18n` for pages |',
+    '',
+    '## Import from here',
+    '',
+    'The packages this module draws from. `index.ts` re-exports your framework\'s',
+    'subset; re-export more from the same entries as the app grows:',
+    '',
+    '- `./config.js` \u2014 `locales`, `Locale`, `defaultLocale`, `displayNames`',
+    '- `@yuzhuc/i18n` \u2014 `defineI18n`, `getLocaleDirection`, locale utilities',
+    '- `@yuzhuc/i18n/seo` \u2014 `buildPageMetadata`, `generateAlternates`, `generateRobots`, `generateSitemap`, `getBaseUrl`, `generateWebsiteJsonLd`, `getOgLocale`, `getOgLocaleAlternates`, `serializeJsonLd`, `serializeRobots`, `serializeSitemap` (`getMetadataBase` for Next.js metadata)',
+    '- `@yuzhuc/i18n/routing` \u2014 `LOCALE_COOKIE`, `negotiateLocale`, `normalizeLocalePath`, `planLocaleRedirect`, `readLocaleCookie`, `resolveClientLocale`, `stripLocale`, `switchLocalePath`, `writeLocaleCookie`',
+    '- `@yuzhuc/i18n/next` \u2014 `createLocaleMiddleware`, `getI18n`, `getI18nLocale`, `getI18nLocaleOrNull`, `i18nStaticParams`, `localeMetadata`',
+    '- `@yuzhuc/i18n/nuxt` \u2014 `createLocaleServerMiddleware`, `createNuxtI18nPlugin`',
+    '- `@yuzhuc/i18n/react` \u2014 `I18nProvider`, `TransFromContext`, `useI18n`, `useLocale`, `useLocaleStore`, `useTranslations`; `@yuzhuc/i18n/react-trans` adds `Trans`, `createTrans`',
+    '- `@yuzhuc/i18n/vue` \u2014 `Trans`, `createI18nPlugin`, `useFormatter`, `useI18n`, `useLocale`, `useTranslations`',
+    '- `@yuzhuc/i18n/head` \u2014 `localeHead` (title/meta/link/script objects for `useHead()`)',
+    '- `@yuzhuc/i18n/render` \u2014 render-mode plans and `createLocaleStore`',
+    '',
+    '## Add a language',
+    '',
+    '1. Add the code to `locales` in `config.ts`, import its dictionary in `index.ts` and pass it to `messages`.',
+    '2. Copy `dictionaries/en.json` to `dictionaries/<code>.json` and translate it (keys must match `en.json` exactly).',
+    '3. Run `yuc-i18n check` to verify keys and placeholders.',
+    '',
+    'As the app grows, centralize app-owned values in `config.ts` (`landingPath`,',
+    '`localeParam`, `ogLocaleMap`, `siteName`, \u2026) and page-head wiring in a `head.ts`',
+    'next to it; both stay re-exported from `index.ts`.',
+    '',
+    '## Commands',
+    '',
+    '- `yuc-i18n check` \u2014 missing keys, surplus keys, placeholder drift (CI-ready)',
+    '- `yuc-i18n sync --write` \u2014 backfill missing keys from the default locale',
+    '- `yuc-i18n pseudo --write` \u2014 scaffold an accented pseudo locale for screenshot passes',
+    '- `yuc-i18n keys --source <dir>` \u2014 keys referenced by `t()` calls but missing from dictionaries',
+    '',
+    'Full docs: the `@yuzhuc/i18n` package README.',
+    '',
+].join('\n');
+const NUXT_PLUGIN = [
+    'import { createNuxtI18nPlugin } from \'@yuzhuc/i18n/nuxt\'',
+    'import { i18n } from \'~/i18n\'',
+    '',
+    'export default defineNuxtPlugin((nuxtApp) => {',
+    '  // Development only: missing keys and placeholder drift, once per locale.',
+    '  // Server-side keeps it out of the browser console.',
+    '  if (import.meta.dev && import.meta.server) i18n.checkMessages()',
+    '',
+    '  createNuxtI18nPlugin(i18n)(nuxtApp)',
+    '})',
+    '',
+].join('\n');
 function isSrcLayout() {
     if (existsSync(join('src', 'app')) || existsSync(join('src', 'pages')))
         return true;
@@ -156,13 +220,21 @@ function init(args) {
     const plans = [
         { file: join(dir, 'config.ts'), content: CONFIG_TS },
         { file: join(dir, 'index.ts'), content: indexTs(framework) },
+        { file: join(dir, 'README.md'), content: README_MD },
         { file: join(dir, 'dictionaries', 'en.json'), content: EMPTY_DICT },
         { file: join(dir, 'dictionaries', 'zh.json'), content: EMPTY_DICT },
     ];
+    if (framework === 'nuxt') {
+        plans.push({
+            file: resolve(isNuxtAppLayout() ? join('app', 'plugins', 'i18n.ts') : join('plugins', 'i18n.ts')),
+            content: NUXT_PLUGIN,
+            keep: true,
+        });
+    }
     const willWrite = plans.some((plan) => {
         if (existsSync(plan.file) === false)
             return true;
-        if (plan.file.endsWith('.json'))
+        if (plan.file.endsWith('.json') || plan.keep === true)
             return false;
         return force;
     });
@@ -171,7 +243,7 @@ function init(args) {
     for (const plan of plans) {
         const shown = relative(process.cwd(), plan.file);
         if (existsSync(plan.file)) {
-            if (plan.file.endsWith('.json')) {
+            if (plan.file.endsWith('.json') || plan.keep === true) {
                 console.log('skip ' + shown + ' (exists; your content is kept)');
                 continue;
             }
