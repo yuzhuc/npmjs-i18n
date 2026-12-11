@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.5
+- CLI：`init` 多生成 `i18n/.gitignore`（忽略 `.backup/`，不用再动项目根目录的忽略规则；标为用户内容，`--force` 也不覆盖）
+- CLI：README 文件树同步（八→九个文件）；补一条 `.gitignore` 生成与永不覆盖的测试
+
 ## 0.6.4
 - CLI：README 新增 `Edit copy`（改文案规则：en 基准先行、占位符必传 values、`{count}` 例外、ok/缺值示例）与 `Use in pages`（按框架给翻译调用：服务端/客户端、命名空间、`Trans`、ICU；Next 另附 `localeMetadata` 一行）
 - CLI：README 的加语言扩成 ko 完整示例（三处改动 + 报错原文 + `ogLocaleMap` 可选 + 自动生效清单），以脚手架真实形状为准（`config.ts` 管列表、`index.ts` 管字典）

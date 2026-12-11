@@ -38,10 +38,11 @@ npm i @yuzhuc/i18n
 npx yuc-i18n init [dir] --framework <next|nuxt|react|vue> [--render <server|static>] [--force]
 ```
 
-Scaffolds eight framework-agnostic files in the target directory (default `./i18n`):
+Scaffolds nine framework-agnostic files in the target directory (default `./i18n`):
 
 ```
 i18n/
+  .gitignore         # ignores the .backup/ directory
   config.ts          # locales / defaultLocale / displayNames
   index.ts           # defineI18n wiring, exports i18n
   README.md          # layout, import groups, add-a-language
@@ -53,7 +54,7 @@ i18n/
     zh.json          # empty dictionary, fill it in
 ```
 
-Existing files are skipped; `--force` overwrites the scaffolded files (dictionaries are never overwritten - your content is kept). Anything about to be overwritten is first copied to `.backup/<timestamp>/`, unless `--no-backup` is passed. Then wire up your framework below. `init` takes `--framework <next|nuxt|react|vue` (asks when omitted; scripts must pass it) and, for Next/Nuxt, `--render <server|static>` (asks when omitted). The framework wires helpers into `index.ts`, so pages import from one module. Omit `dir` and `init` follows the project layout: `app/i18n` for a Nuxt 4 `app/` layout, `src/i18n` when the source lives under `src/` (Next `src/app`, Vite, Vue), root `i18n/` otherwise; the other commands default to whichever exists. For Nuxt, `init` also writes `plugins/i18n.ts` (`app/plugins/i18n.ts` in the `app/` layout), which installs `i18n` and checks dictionaries in dev; that file is never overwritten, even with `--force`. Nuxt also gets `head.ts` (a self-contained `useLocalePageMeta`, re-exported from `index.ts`). The generated `README.md`/`README_zh.md` are framework-aware: each lists only its own entries. `CONFIG.md`/`CONFIG_zh.md` are the per-framework wiring guide: which files to create, what to do and avoid, with code snippets.
+Existing files are skipped; `--force` overwrites the scaffolded files (dictionaries and .gitignore are never overwritten - your content is kept). Anything about to be overwritten is first copied to `.backup/<timestamp>/`, unless `--no-backup` is passed. Then wire up your framework below. `init` takes `--framework <next|nuxt|react|vue` (asks when omitted; scripts must pass it) and, for Next/Nuxt, `--render <server|static>` (asks when omitted). The framework wires helpers into `index.ts`, so pages import from one module. Omit `dir` and `init` follows the project layout: `app/i18n` for a Nuxt 4 `app/` layout, `src/i18n` when the source lives under `src/` (Next `src/app`, Vite, Vue), root `i18n/` otherwise; the other commands default to whichever exists. For Nuxt, `init` also writes `plugins/i18n.ts` (`app/plugins/i18n.ts` in the `app/` layout), which installs `i18n` and checks dictionaries in dev; that file is never overwritten, even with `--force`. Nuxt also gets `head.ts` (a self-contained `useLocalePageMeta`, re-exported from `index.ts`). The generated `README.md`/`README_zh.md` are framework-aware: each lists only its own entries. `CONFIG.md`/`CONFIG_zh.md` are the per-framework wiring guide: which files to create, what to do and avoid, with code snippets.
 
 ```sh
 npx yuc-i18n check [dir] [--default <locale>]

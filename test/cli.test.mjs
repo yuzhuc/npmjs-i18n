@@ -73,6 +73,16 @@ test('init writes config, index and empty dictionaries', async () => {
   assert.equal(readFileSync(join(root, 'dictionaries', 'zh.json'), 'utf8'), '{}\n')
 })
 
+test('init writes a .gitignore that keeps --force backups out of git', async () => {
+  const dir = freshDir()
+  await run(['init'], dir)
+  const target = join(dir, 'i18n', '.gitignore')
+  assert.equal(readFileSync(target, 'utf8'), '# yuc-i18n --force backups\n/.backup/\n')
+  writeFileSync(target, '# custom\n')
+  await run(['init', '--force'], dir)
+  assert.equal(readFileSync(target, 'utf8'), '# custom\n')
+})
+
 test('init accepts a custom directory', async () => {
   const dir = freshDir()
   await run(['init', 'src/i18n'], dir)

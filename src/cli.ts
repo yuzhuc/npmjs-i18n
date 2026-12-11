@@ -8,8 +8,8 @@
  *   yuc-i18n sync [dir] [--default <locale>] [--write]
  *   yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]
  *
- * Writes config.ts, index.ts, READMEs, config guides and dictionaries/en.json
- * + zh.json, plus plugins/i18n.ts and head.ts for Nuxt. The files are
+ * Writes config.ts, index.ts, READMEs, config guides, dictionaries and
+ * .gitignore, plus plugins/i18n.ts and head.ts for Nuxt. The files are
  * framework-agnostic: Next.js, Nuxt, React and Vue apps import the same i18n.
  * Existing files are left alone unless --force is passed.
  */
@@ -36,7 +36,7 @@ function usage(): string {
     '       yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]',
     '       yuc-i18n keys [dir] [--source <dir>] [--default <locale>]',
     '',
-    '  init     scaffold config.ts, index.ts, READMEs, config guides and empty dictionaries',
+    '  init     scaffold config.ts, index.ts, READMEs, config guides, empty dictionaries and .gitignore',
     '  check    report missing keys and placeholder drift (exit 1 on problems)',
     '  sync     fill missing keys from the default locale (preview unless --write)',
     '  pseudo   scaffold an accented pseudo locale for screenshot passes',
@@ -110,6 +110,8 @@ function indexTs(framework: Framework): string {
 
 
 const EMPTY_DICT = '{}\n'
+/** Keeps `--force` backups out of git without touching the project root. */
+const GITIGNORE = '# yuc-i18n --force backups\n/.backup/\n'
 
 type ReadmeLang = 'en' | 'zh'
 type EntryKey =
@@ -1469,6 +1471,7 @@ async function init(args: string[]): Promise<number> {
   )
   console.log('scaffolding for ' + framework + (render === undefined ? '' : ' (' + render + ')'))
   const plans: Plan[] = [
+    { file: join(dir, '.gitignore'), content: GITIGNORE, keep: true },
     { file: join(dir, 'config.ts'), content: CONFIG_TS },
     { file: join(dir, 'index.ts'), content: indexTs(framework) },
     { file: join(dir, 'README.md'), content: readmeMd(framework, 'en', render) },
