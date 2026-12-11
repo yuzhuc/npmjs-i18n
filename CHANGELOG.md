@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+- render：新增 `rootRedirectScript(i18n, { landingPath })`，给静态导出 `/` 空壳用的阻塞跳转脚本（cookie → 浏览器语言 → 默认语言，首帧前 `location.replace`，支持 `strategy`/`basePath`，插值全转义 `<` 防跳出；与 `planLocaleRedirect` 对拍一致）
+- CLI：静态指南改推阻塞脚本（Next 服务端组件直出 `<script>`，Nuxt `useHead` 进 `<head>`），`root-redirect`/`locale-bounce` 客户端组件退出指南；四套静态 Do/Don't 加首帧跳转条目；README 名单同步
+
 ## 0.6.1
 - CLI：四套 Next/Nuxt 接线指南各加一条无斜杠 Do/Don't：静态导出保持 `/xxx`（Next 别设 `trailingSlash`，Nuxt 托管层文件优先 + 去尾 301），服务端 proxy/中间件本来就往 `/xxx` 跳，别传 `always` 跟它打架
 

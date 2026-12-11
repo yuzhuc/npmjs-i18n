@@ -152,7 +152,7 @@ const README_GROUPS = {
     },
     render: {
         source: '@yuzhuc/i18n/render',
-        names: '`bounceHtml`, `createIsrPlan`, `createLocaleStore`, `createPprPlan`, `createRenderPlan`, `createSsgPlan`, `localeParams`, `localeRoutes`, `staticLocale`',
+        names: '`bounceHtml`, `createIsrPlan`, `createLocaleStore`, `createPprPlan`, `createRenderPlan`, `createSsgPlan`, `localeParams`, `localeRoutes`, `rootRedirectScript`, `staticLocale`',
         en: 'SSG/ISR/PPR plans and a framework-free locale store',
         zh: 'SSG/ISR/PPR 方案与无框架 locale store',
     },
@@ -423,13 +423,13 @@ function nextGuideParts(render, lang) {
     files.push(...(render === 'static'
         ? en
             ? [
-                '| `app/(root)/layout.tsx` + `page.tsx` + `root-redirect.tsx` | `/` negotiates in the browser (cookie, browser, default) |',
-                '| `app/[language]/page.tsx` + `locale-bounce.tsx` | `/{locale}` shell bounces to the landing page |',
+                '| `app/(root)/layout.tsx` + `page.tsx` | `/` negotiates with a blocking script (cookie, browser, default), before first paint |',
+                '| `app/[language]/page.tsx` | `/{locale}` shell bounces to the landing page with a blocking script |',
                 "| root `next.config.ts` | `output: 'export'`, `images.unoptimized` |",
             ]
             : [
-                '| `app/(root)/layout.tsx` + `page.tsx` + `root-redirect.tsx` | `/` 在浏览器里谈判（cookie、浏览器、默认语言） |',
-                '| `app/[language]/page.tsx` + `locale-bounce.tsx` | `/{locale}` 空壳跳到落地页 |',
+                '| `app/(root)/layout.tsx` + `page.tsx` | `/` 用阻塞脚本谈判（cookie、浏览器、默认语言），首帧前完成 |',
+                '| `app/[language]/page.tsx` | `/{locale}` 空壳用阻塞脚本跳到落地页 |',
                 "| 根目录 `next.config.ts` | `output: 'export'`、`images.unoptimized` |",
             ]
         : en
@@ -506,30 +506,22 @@ function nextGuideParts(render, lang) {
         'export const proxy = createLocaleMiddleware(i18n, { landingPath })',
     ];
     const redirectBody = [
-        "'use client'",
-        '',
-        "import { useEffect, useState } from 'react'",
         "import { defaultLocale, i18n, landingPath } from '@/i18n'",
-        "import { LOCALE_COOKIE, planLocaleRedirect, readLocaleCookie } from '@yuzhuc/i18n/routing'",
+        "import { rootRedirectScript } from '@yuzhuc/i18n/render'",
         '',
-        'export function RootRedirect({ linkText }: { linkText: string }) {',
+        en ? '// Blocking: fires while the HTML parses, before first paint.' : '// 阻塞脚本：HTML 解析时就执行，首帧前完成。',
+        en ? '// Needs `unsafe-inline` for scripts; without it the link below is the way through.' : '// 需要脚本的 `unsafe-inline`；没有它就靠下面的链接过去。',
+        'const redirect = rootRedirectScript(i18n, { landingPath })',
+        '',
+        'export default function RootPage() {',
         '  const fallback = `/${defaultLocale}${landingPath}`',
-        '  const [target, setTarget] = useState(fallback)',
-        '  useEffect(() => {',
-        '    const languages = navigator.languages ?? [navigator.language]',
-        "    const negotiated = planLocaleRedirect(i18n, '/', languages.join(','), {",
-        '      preference: readLocaleCookie(document.cookie, LOCALE_COOKIE),',
-        '      landingPath,',
-        '    })',
-        '    const next = negotiated ?? fallback',
-        '    setTarget(next)',
-        '    window.location.replace(next + window.location.search)',
-        '  }, [fallback])',
-        '',
         '  return (',
-        '    <p>',
-        '      <a href={target}>{linkText}</a>',
-        '    </p>',
+        '    <>',
+        '      <script dangerouslySetInnerHTML={{ __html: redirect }} />',
+        '      <p>',
+        en ? '        <a href={fallback}>Continue</a>' : '        <a href={fallback}>继续</a>',
+        '      </p>',
+        '    </>',
         '  )',
         '}',
     ];
@@ -562,12 +554,14 @@ function nextGuideParts(render, lang) {
                     'Set `dynamicParams = false` in the `[language]` layout: an unlisted locale has no server to answer for it.',
                     "Mark `sitemap.ts`, `robots.ts` and `manifest.ts` with `export const dynamic = 'force-static'`.",
                     'Give crawlers the default-language card on `/` and visitors the redirect; without JS the link is the way through (App Router cannot emit a meta refresh).',
+                    'Redirect with a blocking script: it fires while the HTML parses, before first paint, so visitors never see the shell.',
                     'Keep `trailingSlash` unset in `next.config.ts` and 301 `/xxx/` to `/xxx` at the host: the export emits `xxx.html` served at slashless URLs.',
                 ]
                 : [
                     '`[language]` 布局里设 `dynamicParams = false`：没预生成的语言没有服务器兜底。',
                     "`sitemap.ts`、`robots.ts`、`manifest.ts` 都加 `export const dynamic = 'force-static'`。",
                     '`/` 给爬虫默认语言卡片、给访客跳转；没 JS 时靠链接过去（App Router 发不出 meta refresh）。',
+                    '用阻塞脚本跳转：HTML 解析时就跳，首帧前完成，访客看不到空壳。',
                     '`next.config.ts` 里别设 `trailingSlash`，托管层把 `/xxx/` 301 到 `/xxx`：导出的 `xxx.html` 天生就是无斜杠 URL。',
                 ]
             : en
@@ -591,11 +585,13 @@ function nextGuideParts(render, lang) {
                 ? [
                     'Do not add `proxy.ts`: a static export has no server, so it never runs.',
                     'Do not read request-time data (`headers()`, `cookies()`) in prerendered routes.',
+                    'Do not negotiate in `useEffect`: hydration paints the shell first, and visitors see the flash.',
                     'Do not set `trailingSlash: true`: the export emits `xxx/index.html` and pages stick at `/xxx/`.',
                 ]
                 : [
                     '别加 `proxy.ts`：静态导出没有服务器，它永远不会跑。',
                     '别在预生成的路由里读请求时数据（`headers()`、`cookies()`）。',
+                    '别在 `useEffect` 里谈判：水合会先把空壳画出来，访客看到一闪。',
                     '别设 `trailingSlash: true`：导出会变成 `xxx/index.html`，页面就粘在 `/xxx/` 上了。',
                 ]
             : en
@@ -649,12 +645,12 @@ function nuxtGuideParts(render, lang) {
     files.push(...(render === 'static'
         ? en
             ? [
-                '| `app/pages/index.vue` | `/` negotiates in the browser, with a no-JS meta refresh |',
+                '| `app/pages/index.vue` | `/` negotiates with a blocking head script, with a no-JS meta refresh |',
                 '| `app/pages/[language]/index.vue` | `/{locale}` shell bounces to the landing page |',
                 '| root `nuxt.config.ts` | `nitro.prerender.routes` lists every URL the export must contain |',
             ]
             : [
-                '| `app/pages/index.vue` | `/` 在浏览器里谈判，带无 JS 的 meta refresh |',
+                '| `app/pages/index.vue` | `/` 用阻塞 head 脚本谈判，带无 JS 的 meta refresh |',
                 '| `app/pages/[language]/index.vue` | `/{locale}` 空壳跳到落地页 |',
                 '| 根目录 `nuxt.config.ts` | `nitro.prerender.routes` 列出导出必须包含的每个 URL |',
             ]
@@ -725,11 +721,32 @@ function nuxtGuideParts(render, lang) {
         '  ] } },',
         '})',
     ];
+    const negotiateBody = [
+        '<script setup lang="ts">',
+        "import { rootRedirectScript } from '@yuzhuc/i18n/render'",
+        "import { defaultLocale, i18n, landingPath, siteName } from '~/i18n'",
+        '',
+        en ? '// Blocking head script: fires before first paint, so visitors never see this shell.' : '// 阻塞 head 脚本：首帧前就执行，访客看不到这个空壳。',
+        en ? '// Needs `unsafe-inline` for scripts; without it the link (or noscript refresh) is the way through.' : '// 需要脚本的 `unsafe-inline`；没有它就靠链接（或 noscript 刷新）过去。',
+        'const fallback = `/${defaultLocale}${landingPath}`',
+        'useHead({',
+        '  script: [{ innerHTML: rootRedirectScript(i18n, { landingPath }) }],',
+        '  noscript: [{ innerHTML: `<meta http-equiv="refresh" content="0;url=${fallback}">` }],',
+        '})',
+        '</script>',
+        '',
+        '<template>',
+        '  <p><a :href="fallback">{{ siteName }}</a></p>',
+        '</template>',
+    ];
     const snippets = [
         ...snippet(en ? 'A page' : '页面', 'vue', pageBody),
         ...snippet(en ? 'The locale watch (merge into app.vue)' : '语言 watcher（合并进 app.vue）', 'vue', watchBody),
         ...(render === 'static'
-            ? snippet(en ? 'Prerender routes' : '预生成路由', 'ts', prerenderBody)
+            ? [
+                ...snippet(en ? 'The `/` negotiation' : '根路径谈判', 'vue', negotiateBody),
+                ...snippet(en ? 'Prerender routes' : '预生成路由', 'ts', prerenderBody),
+            ]
             : snippet(en ? 'The middleware' : '中间件', 'ts', middlewareBody)),
     ];
     const doBullets = [
@@ -753,11 +770,13 @@ function nuxtGuideParts(render, lang) {
                 ? [
                     'Prerender every URL: locale roots, all `createSsgPlan` routes, plus `/sitemap.xml`, `/robots.txt` and `/site.webmanifest`.',
                     'Keep the `noscript` meta refresh on negotiation shells so no-JS browsers still land.',
+                    'Negotiate with a blocking head script (`useHead` + `rootRedirectScript`): it fires before first paint, so visitors never see the shell.',
                     'Serve directory pages at slashless URLs and 301 `/xxx/` to `/xxx` (nginx: try `$uri/index.html` before `$uri`, plus a strip rule from `^/(.+)/$` to `/$1`).',
                 ]
                 : [
                     '预生成每个 URL：语言根、`createSsgPlan` 的全部路由，再加 `/sitemap.xml`、`/robots.txt`、`/site.webmanifest`。',
                     '谈判空壳保留 `noscript` 的 meta refresh，没 JS 的浏览器也能到。',
+                    '用阻塞 head 脚本谈判（`useHead` + `rootRedirectScript`）：首帧前就跳，访客看不到空壳。',
                     '目录式页面按无斜杠 URL 提供，并把 `/xxx/` 301 到 `/xxx`（nginx：`try_files` 里 `$uri/index.html` 放 `$uri` 前面，再加一条 `^/(.+)/$` 去尾规则）。',
                 ]
             : en
@@ -781,11 +800,13 @@ function nuxtGuideParts(render, lang) {
                 ? [
                     'Do not add `server/middleware/i18n.ts`: prerendering never runs it.',
                     'Do not forget new pages in `prerender.routes`: missing URLs 404 after `nuxt generate`.',
+                    'Do not negotiate in `onMounted`: hydration paints the shell first, and visitors see the flash.',
                     'Do not let `$uri/` or directory indexes win: pages would stick at `/xxx/`.',
                 ]
                 : [
                     '别加 `server/middleware/i18n.ts`：预生成根本不跑它。',
                     '别漏了 `prerender.routes` 里的新页面：缺的 URL 在 `nuxt generate` 后 404。',
+                    '别在 `onMounted` 里谈判：水合会先把空壳画出来，访客看到一闪。',
                     '别让 `$uri/` 或目录索引抢了先：页面会粘在 `/xxx/` 上。',
                 ]
             : en

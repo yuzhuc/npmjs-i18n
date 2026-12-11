@@ -4,6 +4,7 @@ exports.localeParams = localeParams;
 exports.localeRoutes = localeRoutes;
 exports.staticLocale = staticLocale;
 exports.bounceHtml = bounceHtml;
+exports.rootRedirectScript = rootRedirectScript;
 exports.createRenderPlan = createRenderPlan;
 exports.createSsgPlan = createSsgPlan;
 exports.createIsrPlan = createIsrPlan;
@@ -51,6 +52,37 @@ function bounceHtml(target, options = {}) {
         '</html>',
         '',
     ].join('\n');
+}
+function rootRedirectScript(input, options = {}) {
+    const json = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
+    const landing = options.landingPath === undefined ? '' : (0, routing_js_1.normalizeLanding)(options.landingPath);
+    const base = (0, routing_js_1.normalizeBasePath)(options.basePath);
+    const head = 'var L=[' + input.locales.map(json).join(',') + '],' +
+        'D=' + json(input.defaultLocale) + ',' +
+        'P=' + json(landing) + ',' +
+        'C=' + json(options.cookie ?? routing_js_1.LOCALE_COOKIE) + ',' +
+        'B=' + json(base) + ',' +
+        'A=' + (options.strategy === 'as-needed' ? 'true' : 'false') + ';';
+    return ('try{(function(){' +
+        head +
+        'function nn(s){return String(s).toLowerCase().replace(/_/g,"-")}' +
+        'function ex(v){v=nn(v);for(var i=0;i<L.length;i++){if(nn(L[i])===v)return L[i]}return null}' +
+        'function px(v){var b=nn(v).split("-")[0];for(var j=0;j<L.length;j++){if(nn(L[j]).split("-")[0]===b)return L[j]}return null}' +
+        'var ck=null,parts=document.cookie.split(";");' +
+        'for(var p=0;p<parts.length;p++){' +
+        'var e=parts[p].indexOf("=");if(e<0){continue}' +
+        'if(parts[p].slice(0,e).trim()!==C){continue}' +
+        'var v=parts[p].slice(e+1).trim();' +
+        'try{ck=decodeURIComponent(v)}catch(x){ck=v}break}' +
+        'var loc=ck?(ex(ck)||px(ck)):null;' +
+        'if(!loc){var ls=(navigator.languages&&navigator.languages.length)?navigator.languages:[navigator.language||""];' +
+        'for(var k=0;k<ls.length&&!loc;k++){var t=ls[k]||"";if(!t){continue}' +
+        'loc=ex(t)||px(t)}}' +
+        'if(!loc){loc=D}' +
+        'var path=(A&&loc===D)?(P||"/"):("/"+loc+P);' +
+        'var tgt=(path==="/")?(B||"/"):(B+path);' +
+        'location.replace(tgt+location.search)' +
+        '})()}catch(e){}');
 }
 function createRenderPlan(i18n, mode, options = {}) {
     const prerendered = mode === 'ssg' || mode === 'isr' || mode === 'ppr';

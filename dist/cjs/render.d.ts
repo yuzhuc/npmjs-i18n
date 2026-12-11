@@ -33,6 +33,16 @@ export type BounceHtmlOptions = {
     delay?: number;
 };
 export declare function bounceHtml(target: string, options?: BounceHtmlOptions): string;
+export type RootRedirectScriptOptions = {
+    landingPath?: string;
+    cookie?: string;
+    strategy?: RedirectOptions['strategy'];
+    basePath?: string;
+};
+export declare function rootRedirectScript(input: {
+    readonly locales: readonly string[];
+    readonly defaultLocale: string;
+}, options?: RootRedirectScriptOptions): string;
 export declare function createRenderPlan<L extends string, M extends {
     readonly [K in L]: MessageTree;
 }, D extends L = L, Mode extends RenderMode = RenderMode>(i18n: I18n<L, M, D>, mode: Mode, options?: RenderOptions): RenderPlan<L, Mode>;
