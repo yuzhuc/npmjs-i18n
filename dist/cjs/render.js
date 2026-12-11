@@ -106,7 +106,7 @@ function createPprPlan(i18n, options = {}) {
     return createRenderPlan(i18n, 'ppr', options);
 }
 function browserLanguages() {
-    if (typeof navigator === 'undefined')
+    if (typeof window === 'undefined' || typeof navigator === 'undefined')
         return null;
     return navigator.languages.length > 0 ? navigator.languages.join(',') : navigator.language;
 }

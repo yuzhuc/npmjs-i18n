@@ -5,7 +5,7 @@ import { createFormatter } from './format.js';
 import { LOCALE_COOKIE, negotiateLocale, normalizeLocalePath, planLocaleRedirect, readLocaleCookie, stripLocale, writeLocaleCookie, } from './routing.js';
 import { parseRich } from './internal/rich.js';
 function navigatorLanguages() {
-    if (typeof navigator === 'undefined')
+    if (typeof window === 'undefined' || typeof navigator === 'undefined')
         return null;
     return navigator.languages.length > 0 ? navigator.languages.join(',') : navigator.language;
 }
@@ -43,7 +43,7 @@ export function createI18nPlugin(i18n, options = {}) {
             app.provide(I18N_KEY, context);
             app.config.globalProperties.$t = translate;
             app.config.globalProperties.$i18n = context;
-            if (options.router !== undefined) {
+            if (options.router !== undefined && typeof window !== 'undefined') {
                 const param = options.param ?? 'locale';
                 options.router.beforeEach((to) => {
                     const target = planLocaleRedirect(i18n, to.path, navigatorLanguages(), {

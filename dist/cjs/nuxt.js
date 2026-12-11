@@ -39,7 +39,7 @@ function clientPath() {
     return typeof location === 'undefined' ? undefined : location.pathname;
 }
 function browserLanguages() {
-    if (typeof navigator === 'undefined')
+    if (typeof window === 'undefined' || typeof navigator === 'undefined')
         return null;
     return navigator.languages.length > 0 ? navigator.languages.join(',') : navigator.language;
 }

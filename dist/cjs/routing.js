@@ -227,7 +227,10 @@ function resolveClientLocale(i18n, pathname, languages, options = {}) {
     if (prefixed !== null)
         return prefixed.locale;
     if (languages === undefined) {
-        languages = typeof navigator === 'undefined' ? null : navigator.languages.join(',');
+        languages =
+            typeof window === 'undefined' || typeof navigator === 'undefined'
+                ? null
+                : navigator.languages.join(',');
     }
     const header = typeof languages === 'string' || languages === null ? languages : languages.join(',');
     return negotiateLocale(i18n, header, options);

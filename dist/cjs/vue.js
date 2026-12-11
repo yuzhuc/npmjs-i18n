@@ -15,7 +15,7 @@ const format_js_1 = require("./format.js");
 const routing_js_1 = require("./routing.js");
 const rich_js_1 = require("./internal/rich.js");
 function navigatorLanguages() {
-    if (typeof navigator === 'undefined')
+    if (typeof window === 'undefined' || typeof navigator === 'undefined')
         return null;
     return navigator.languages.length > 0 ? navigator.languages.join(',') : navigator.language;
 }
@@ -53,7 +53,7 @@ function createI18nPlugin(i18n, options = {}) {
             app.provide(I18N_KEY, context);
             app.config.globalProperties.$t = translate;
             app.config.globalProperties.$i18n = context;
-            if (options.router !== undefined) {
+            if (options.router !== undefined && typeof window !== 'undefined') {
                 const param = options.param ?? 'locale';
                 options.router.beforeEach((to) => {
                     const target = (0, routing_js_1.planLocaleRedirect)(i18n, to.path, navigatorLanguages(), {
