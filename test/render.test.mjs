@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { defineI18n } from '../dist/esm/core.js'
 import {
+  bounceHtml,
   createRenderPlan,
   localeParams,
   localeRoutes,
@@ -81,4 +82,15 @@ test('ssr and csr plans have nothing to prerender and fall back on unknown input
     assert.equal(plan.dynamicParams, false)
     assert.equal(plan.resolveLocale('fr'), 'en', 'a request-scoped render falls back')
   }
+})
+test('bounceHtml emits a noindex refresh page', () => {
+  const html = bounceHtml('/zh/dashboard')
+  assert.match(html, /<html lang="zh">/)
+  assert.match(html, /<meta name="robots" content="noindex" \/>/)
+  assert.match(html, /<meta http-equiv="refresh" content="0;url=\/zh\/dashboard" \/>/)
+  assert.match(html, /<link rel="canonical" href="\/zh\/dashboard" \/>/)
+  const delayed = bounceHtml('/x', { delay: 1, lang: 'en' })
+  assert.match(delayed, /<html lang="en">/)
+  assert.match(delayed, /content="1;url=\/x"/)
+  assert.match(bounceHtml('/a"b'), /&quot;/)
 })

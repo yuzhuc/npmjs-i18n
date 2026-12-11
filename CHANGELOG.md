@@ -2,6 +2,11 @@
 
 ## 0.2.0（未发布）
 
+- CLI：`init` 覆盖写之前默认备份现状到 `.backup/<时间戳>/`（仅当真要写盘时，全跳过不建；`--no-backup` 可关）；字典文件永远不覆盖（`--force` 也只覆盖模板）
+- CLI：`init` 读 `package.json` 探测框架（Next/Nuxt 优先于 React/Vue），把该框架的常用函数 re-export 进 `index.ts`；无 manifest 时回退通用版
+- 路由：`resolveClientLocale(i18n, pathname, languages?)` 从客户端 URL 恢复语言（先读前缀，再按浏览器语言协商，给拿不到参数的 `not-found` 页用）
+- 静态：`bounceHtml(target, { lang?, delay? })` 生成跳转页 HTML（noindex + meta refresh + canonical，构建脚本写 locale root 用）
+- CLI：`init` 不传目录时自动跟项目布局（Nuxt 4 `app/` 布局进 `app/i18n`，`src/` 源码进 `src/i18n`，否则根 `i18n/`）；`check/sync/pseudo/keys` 默认读已存在的那个
 - SEO：`serializeRobots` 把 `generateRobots` 的对象序列化成 robots.txt 文本（Nuxt 从 `server/routes/robots.txt.ts` 直接 serve）
 - 兜底：`t()` 新增 `defaultValue` 选项，key 在所有字典都缺失时渲染默认值（带插值），`onMissing` 照常触发
 - CLI：`--version` / `-V` 打印版本号；`sync --write` 保留原文件的缩进风格（不再强制 2 空格）

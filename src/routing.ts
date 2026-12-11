@@ -365,6 +365,29 @@ export function stripLocale<L extends string, M extends MessagesByLocale<L>, D e
   return { locale: declared, path: rest === '' ? '/' : rest }
 }
 
+/**
+ * The visitor locale from a client-side URL: the prefix when present,
+ * otherwise negotiated from the browser languages. For `not-found` pages,
+ * which get no params, and any code that only has `location.pathname`:
+ *
+ * ```ts
+ * const locale = resolveClientLocale(i18n, window.location.pathname)
+ * ```
+ */
+export function resolveClientLocale<L extends string, M extends MessagesByLocale<L>, D extends L = L>(
+  i18n: I18n<L, M, D>,
+  pathname: string,
+  languages?: readonly string[] | string | null,
+  options: NegotiateOptions = {}
+): L {
+  const prefixed = stripLocale(i18n, pathname)
+  if (prefixed !== null) return prefixed.locale
+  if (languages === undefined) {
+    languages = typeof navigator === 'undefined' ? null : navigator.languages.join(',')
+  }
+  const header = typeof languages === 'string' || languages === null ? languages : languages.join(',')
+  return negotiateLocale(i18n, header, options)
+}
 export type SwitchLocaleOptions = {
   /** Match `trailingSlash` in `next.config`. */
   trailingSlash?: TrailingSlash

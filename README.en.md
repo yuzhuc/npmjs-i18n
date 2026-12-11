@@ -18,13 +18,13 @@ npm i @yuzhuc/i18n
 | Entry | Responsibility |
 | --- | --- |
 | `@yuzhuc/i18n` | `defineI18n`, `t()`, locale utilities, message checks |
-| `@yuzhuc/i18n/render` | Render modes: `createSsgPlan` / `createIsrPlan` / `createPprPlan` / `createRenderPlan` / `createLocaleStore` |
+| `@yuzhuc/i18n/render` | Render modes: `createSsgPlan` / `createIsrPlan` / `createPprPlan` / `createRenderPlan` / `createLocaleStore` / `bounceHtml` |
 | `@yuzhuc/i18n/ssr` | Request-scoped `createI18nRuntime` (Node, needs `node:async_hooks`) |
 | `@yuzhuc/i18n/next` | `getI18n` / `getI18nLocale` / `i18nStaticParams` / `localeMetadata` |
 | `@yuzhuc/i18n/react` | `I18nProvider`, `useTranslations`, `useFormatter`, `useTrans` |
 | `@yuzhuc/i18n/vue` | Vue 3 plugin, `useI18n` / `useTranslations` / `useFormatter` / `<Trans>` |
 | `@yuzhuc/i18n/nuxt` | Nuxt plugin factory, header / cookie negotiation |
-| `@yuzhuc/i18n/routing` | Negotiation, redirect plans, locale-switch paths, cookies |
+| `@yuzhuc/i18n/routing` | Negotiation, redirect plans, locale-switch paths, cookies, `resolveClientLocale` |
 | `@yuzhuc/i18n/format` | Dates / times / numbers / lists / durations / language names |
 | `@yuzhuc/i18n/seo` | hreflang, sitemap, robots, Open Graph, JSON-LD |
 | `@yuzhuc/i18n/head` | Title / meta / link / script objects for `useHead()` (Vue, Nuxt) |
@@ -49,7 +49,7 @@ i18n/
     zh.json          # empty dictionary, fill it in
 ```
 
-Existing files are skipped; `--force` overwrites them. Then wire up your framework below.
+Existing files are skipped; `--force` overwrites the templates (dictionaries are never overwritten - your content is kept). Anything about to be overwritten is first copied to `.backup/<timestamp>/`, unless `--no-backup` is passed. Then wire up your framework below. `init` also reads `package.json`: a Next/Nuxt/React/Vue dependency wires that framework's helpers into `index.ts`, so pages import from one module. Omit `dir` and `init` follows the project layout: `app/i18n` for a Nuxt 4 `app/` layout, `src/i18n` when the source lives under `src/` (Next `src/app`, Vite, Vue), root `i18n/` otherwise; the other commands default to whichever exists.
 
 ```sh
 npx yuc-i18n check [dir] [--default <locale>]
@@ -265,6 +265,8 @@ switchLocalePath(i18n, '/en/settings', 'zh')   // '/zh/settings'
 switchLocalePath(i18n, '/', 'zh')              // '/zh'
 ```
 
+A `not-found` page gets no params, so it recovers the locale from the URL (`resolveClientLocale(i18n, location.pathname)` reads the prefix, else negotiates from `navigator.languages`).
+
 Pass `strategy: 'as-needed'` to serve the default locale without a prefix: unprefixed paths pass through for the default locale, and `/en/…` redirects to the bare path (`/en` → `/`, or the landing page when `landingPath` is set). The app itself must serve those bare paths (optional locale segment); `switchLocalePath` only emits bare paths for the default locale when it gets `strategy` too; prerender plans take it as well (`createSsgPlan(i18n, { strategy: 'as-needed' })`), or the route list keeps the prefixed URLs.
 
 One host per language: pass `domains` for domain routing. `en.example.com` serves English at bare paths; when the negotiated locale lives on another host, the middleware jumps across first and the target host's own middleware finishes prefixing. Unknown hosts (localhost, preview deploys) fall through to path routing, so development never redirects. The SEO helpers (`generateAlternates` / `generateSitemap` / `buildPageMetadata`) take the same `domains`: locales with a host get absolute URLs, the rest fall back to `baseUrl` prefixes:
@@ -345,6 +347,8 @@ SSR request isolation has its own entry (`/ssr`, `createI18nRuntime`), because i
 A static export (`output: 'export'`) has no middleware, so the bare root `/`
 never redirects. Add a static root page pointing it at the default locale
 (a meta refresh, so it works without JS):
+
+Locale roots (`/zh` → `/zh/dashboard`) need the same shape from a build script: `bounceHtml('/zh/dashboard')` emits it as a string (noindex + refresh + canonical).
 
 ```tsx
 // app/page.tsx
@@ -489,6 +493,15 @@ export default defineNuxtConfig({
 })
 ```
 
+Unlike Next, Nuxt does not inline env vars: read the origin from `runtimeConfig.public` at render time, so one source serves both SSR (runtime env) and static export (build-time env):
+
+```ts
+// app/i18n/config.ts
+import { getBaseUrl } from '@yuzhuc/i18n/seo'
+
+export const useBaseUrl = (): string => getBaseUrl(useRuntimeConfig().public.siteUrl)
+```
+
 Page head in one call:
 
 ```ts
@@ -585,7 +598,7 @@ As-needed sites pass `strategy` to SEO as well (`generateAlternates` / `generate
 
 ```
 npm run build            # tsc dual output + postbuild (markers/directives/exec bit)
-npm test                 # 378 tests: behavior + types + ESM/CJS parity
+npm test                 # 396 tests: behavior + types + ESM/CJS parity
 npm run typecheck        # type tests (types/)
 npm run bench            # render hot-path benchmark (baseline: scripts/bench.baseline.txt)
 ```

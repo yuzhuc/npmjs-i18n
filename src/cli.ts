@@ -12,7 +12,7 @@
  * framework-agnostic: Next.js, Nuxt, React and Vue apps import the same i18n.
  * Existing files are left alone unless --force is passed.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, relative, resolve } from 'node:path'
 import {
   flattenKeys,
@@ -26,7 +26,7 @@ import type { MessageTree } from './internal/types.js'
 
 function usage(): string {
   return [
-    'usage: yuc-i18n init [dir] [--force]',
+    'usage: yuc-i18n init [dir] [--force] [--no-backup]',
     '       yuc-i18n check [dir] [--default <locale>]',
     '       yuc-i18n sync [dir] [--default <locale>] [--write]',
     '       yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]',
@@ -40,6 +40,7 @@ function usage(): string {
     '',
     '  dir       target directory (default: i18n)',
     '  --force   overwrite files that already exist (init)',
+'  --no-backup  skip the .backup/<timestamp> copy (init)',
     '  --default compare against this locale (default: en)',
     '  --locale  pseudo-locale file to write (pseudo; default: qps-ploc)',
     '  --write   apply sync/pseudo changes (otherwise they only preview)',
@@ -59,7 +60,25 @@ const CONFIG_TS = [
   '',
 ].join('\n')
 
-const INDEX_TS = [
+type Framework = 'next' | 'nuxt' | 'react' | 'vue'
+
+/** The app framework from its manifest, for a wired-up index.ts. Absent when unknown. */
+function detectFramework(): Framework | undefined {
+  let manifest: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> }
+  try {
+    manifest = JSON.parse(readFileSync('package.json', 'utf8'))
+  } catch {
+    return undefined
+  }
+  const deps = { ...manifest.devDependencies, ...manifest.dependencies }
+  if (deps.next !== undefined) return 'next'
+  if (deps.nuxt !== undefined) return 'nuxt'
+  if (deps.react !== undefined) return 'react'
+  if (deps.vue !== undefined) return 'vue'
+  return undefined
+}
+
+const INDEX_BASE = [
   'import { defineI18n } from \'@yuzhuc/i18n\'',
   'import { defaultLocale, displayNames, locales } from \'./config.js\'',
   '// Plain JSON imports: bundlers take them as-is; for tsc set resolveJsonModule.',
@@ -68,16 +87,99 @@ const INDEX_TS = [
   '',
   'export const i18n = defineI18n({ locales, defaultLocale, messages: { en, zh }, displayNames })',
   'export * from \'./config.js\'',
-  '',
-].join('\n')
+]
+
+/** One import away: the framework's usual helpers, re-exported from the same module. */
+const INDEX_EXTRA: Record<Framework, string[]> = {
+  next: [
+    'export { createLocaleMiddleware, getI18n, getI18nLocale, getI18nLocaleOrNull, i18nStaticParams, localeMetadata } from \'@yuzhuc/i18n/next\'',
+    'export { I18nProvider, TransFromContext, useLocale, useTranslations } from \'@yuzhuc/i18n/react\'',
+    'export { Trans } from \'@yuzhuc/i18n/react-trans\'',
+  ],
+  nuxt: [
+    'export { createLocaleServerMiddleware, createNuxtI18nPlugin } from \'@yuzhuc/i18n/nuxt\'',
+    'export { Trans, createI18nPlugin, useI18n, useLocale, useTranslations } from \'@yuzhuc/i18n/vue\'',
+    'export { localeHead } from \'@yuzhuc/i18n/head\'',
+  ],
+  react: [
+    'export { I18nProvider, TransFromContext, useLocale, useLocaleStore, useTranslations } from \'@yuzhuc/i18n/react\'',
+    'export { Trans } from \'@yuzhuc/i18n/react-trans\'',
+    'export { createLocaleStore } from \'@yuzhuc/i18n/render\'',
+  ],
+  vue: [
+    'export { Trans, createI18nPlugin, useI18n, useLocale, useTranslations } from \'@yuzhuc/i18n/vue\'',
+    'export { createLocaleStore } from \'@yuzhuc/i18n/render\'',
+  ],
+}
+
+function indexTs(framework: Framework | undefined): string {
+  const lines = [...INDEX_BASE]
+  if (framework !== undefined) lines.push('', ...INDEX_EXTRA[framework])
+  lines.push('')
+  return lines.join('\n')
+}
+
 
 const EMPTY_DICT = '{}\n'
 
+/**
+ * True when the source lives under `src/` (Next `src/app`, Vite, Vue):
+ * scaffolding follows it there.
+ */
+function isSrcLayout(): boolean {
+  if (existsSync(join('src', 'app')) || existsSync(join('src', 'pages'))) return true
+  return ['main.ts', 'main.tsx', 'main.js', 'main.vue', 'App.vue', 'App.tsx'].some((entry) => existsSync(join('src', entry)))
+}
+
+/**
+ * A Nuxt 4 `app/` layout: `nuxt.config` plus the directory. Both halves
+ * matter - a root-mode Next.js app also has a top-level `app/`.
+ */
+function isNuxtAppLayout(): boolean {
+  if (existsSync('app') === false) return false
+  return ['nuxt.config.ts', 'nuxt.config.mts', 'nuxt.config.mjs', 'nuxt.config.js'].some((entry) => existsSync(entry))
+}
+
+/** Where an omitted directory points: whichever of `app/i18n`, `src/i18n` exists, else `i18n`. */
+function autoDir(): string {
+  if (existsSync(join('app', 'i18n'))) return join('app', 'i18n')
+  return existsSync(join('src', 'i18n')) ? join('src', 'i18n') : 'i18n'
+}
+
 type Plan = { file: string; content: string }
 
+/** Local `YYYYMMDD-HHmmss` for a backup directory. */
+function backupStamp(now: Date = new Date()): string {
+  const part = (n: number): string => String(n).padStart(2, '0')
+  return `${now.getFullYear()}${part(now.getMonth() + 1)}${part(now.getDate())}-${part(now.getHours())}${part(now.getMinutes())}${part(now.getSeconds())}`
+}
+
+/**
+ * Copies the existing directory aside before `init --backup` writes over it.
+ * Skips `.backup` itself, so backups never nest; a taken stamp gets `-2`.
+ */
+function copyTree(src: string, dest: string): void {
+  mkdirSync(dest, { recursive: true })
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    if (entry.name === '.backup') continue
+    const from = join(src, entry.name)
+    const to = join(dest, entry.name)
+    if (entry.isDirectory()) copyTree(from, to)
+    else if (entry.isFile()) copyFileSync(from, to)
+  }
+}
+
+function backupExisting(dir: string): string {
+  const base = join(dir, '.backup', backupStamp())
+  let dest = base
+  for (let n = 2; existsSync(dest); n++) dest = `${base}-${n}`
+  copyTree(dir, dest)
+  return relative(process.cwd(), dest)
+}
 function init(args: string[]): number {
   const force = args.includes('--force')
-  const positional = args.filter((arg) => arg !== '--force')
+  const backup = args.includes('--no-backup') === false
+  const positional = args.filter((arg) => arg !== '--force' && arg !== '--no-backup')
   for (const arg of positional) {
     if (arg.startsWith('-')) {
       console.error('yuc-i18n: unknown option ' + arg)
@@ -88,16 +190,31 @@ function init(args: string[]): number {
     console.error('yuc-i18n: init takes at most one directory')
     return 1
   }
-  const dir = resolve(positional[0] ?? 'i18n')
+  const dir = resolve(
+    positional[0] ?? (isNuxtAppLayout() ? join('app', 'i18n') : isSrcLayout() ? join('src', 'i18n') : 'i18n')
+  )
+  const framework = detectFramework()
+  if (framework !== undefined) console.log('detected ' + framework + ', wiring index.ts for it')
   const plans: Plan[] = [
     { file: join(dir, 'config.ts'), content: CONFIG_TS },
-    { file: join(dir, 'index.ts'), content: INDEX_TS },
+    { file: join(dir, 'index.ts'), content: indexTs(framework) },
     { file: join(dir, 'dictionaries', 'en.json'), content: EMPTY_DICT },
     { file: join(dir, 'dictionaries', 'zh.json'), content: EMPTY_DICT },
   ]
+  const willWrite = plans.some((plan) => {
+    if (existsSync(plan.file) === false) return true
+    if (plan.file.endsWith('.json')) return false
+    return force
+  })
+  if (backup && willWrite && existsSync(dir)) console.log('backup ' + backupExisting(dir))
   for (const plan of plans) {
     const shown = relative(process.cwd(), plan.file)
     if (existsSync(plan.file)) {
+      // Dictionaries are user content: kept always, even under --force.
+      if (plan.file.endsWith('.json')) {
+        console.log('skip ' + shown + ' (exists; your content is kept)')
+        continue
+      }
       if (force === false) {
         console.log('skip ' + shown + ' (exists; pass --force to overwrite)')
         continue
@@ -122,7 +239,7 @@ function loadDictionaries(
   dir: string | undefined,
   defaultLocale: string | undefined
 ): Loaded | null {
-  const root = resolve(dir ?? 'i18n')
+  const root = resolve(dir ?? autoDir())
   const nested = join(root, 'dictionaries')
   const dictDir = existsSync(nested) ? nested : root
   const shown = relative(process.cwd(), dictDir)
@@ -406,7 +523,7 @@ function pseudo(args: string[]): number {
   return 0
 }
 const KEY_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.vue'])
-const KEY_SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.next', '.nuxt', 'coverage', 'build'])
+const KEY_SKIP_DIRS = new Set(['node_modules', 'dist', '.git', '.next', '.nuxt', 'coverage', 'build', '.backup'])
 
 /** Source files worth scanning: code, not tests, types, or build output. */
 function sourceFiles(root: string): string[] {

@@ -133,6 +133,44 @@ export function staticLocale<
 }
 
 /** Everything a prerender pass needs for one mode. */
+export type BounceHtmlOptions = {
+  /** `<html lang>`. Defaults to the target's locale prefix, if it has one. */
+  lang?: string
+  /** Seconds before the refresh fires. Defaults to 0. */
+  delay?: number
+}
+
+/**
+ * A bounce page for a URL with no content of its own: the `/` root of a
+ * static export, or a locale root (`/zh`) that only redirects to a landing
+ * page. Meta refresh plus a scripted replace (which keeps the query), a
+ * canonical, and `noindex`, so crawlers follow it without indexing it:
+ *
+ * ```ts
+ * // scripts/prerender.ts
+ * writeFileSync('out/zh/index.html', bounceHtml('/zh/dashboard'))
+ * ```
+ */
+export function bounceHtml(target: string, options: BounceHtmlOptions = {}): string {
+  const safe = target.replace(/"/g, '&quot;')
+  const lang = (options.lang ?? target.split('/')[1] ?? '').replace(/"/g, '&quot;')
+  const delay = options.delay ?? 0
+  return [
+    '<!DOCTYPE html>',
+    `<html lang="${lang}">`,
+    '<head>',
+    '<meta charset="UTF-8" />',
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
+    '<meta name="robots" content="noindex" />',
+    `<meta http-equiv="refresh" content="${delay};url=${safe}" />`,
+    `<link rel="canonical" href="${safe}" />`,
+    `<title>${safe}</title>`,
+    '</head>',
+    `<body><a href="${safe}">${safe}</a></body>`,
+    '</html>',
+    '',
+  ].join('\n')
+}
 export function createRenderPlan<
   L extends string,
   M extends { readonly [K in L]: MessageTree },

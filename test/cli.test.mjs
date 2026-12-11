@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -303,4 +303,150 @@ test('sync --write keeps the file indent style', () => {
   writeFileSync(join(dir, 'zh.json'), '{\n    "a": "A"\n}\n')
   run(['sync', '.', '--write'], dir)
   assert.equal(readFileSync(join(dir, 'zh.json'), 'utf8'), '{\n    "a": "A",\n    "b": "B"\n}\n')
+})
+test('init follows a src layout into src/i18n', () => {
+  const dir = freshDir()
+  mkdirSync(join(dir, 'src', 'app'), { recursive: true })
+  run(['init'], dir)
+  assert.equal(existsSync(join(dir, 'src', 'i18n', 'config.ts')), true)
+  assert.equal(existsSync(join(dir, 'i18n')), false)
+})
+
+test('init takes an explicit directory over the detected layout', () => {
+  const dir = freshDir()
+  mkdirSync(join(dir, 'src', 'app'), { recursive: true })
+  run(['init', 'lib/i18n'], dir)
+  assert.equal(existsSync(join(dir, 'lib', 'i18n', 'config.ts')), true)
+})
+
+test('check defaults to src/i18n when it exists', () => {
+  const dir = freshDir()
+  mkdirSync(join(dir, 'src', 'i18n', 'dictionaries'), { recursive: true })
+  writeFileSync(join(dir, 'src', 'i18n', 'dictionaries', 'en.json'), '{"a":"A"}')
+  writeFileSync(join(dir, 'src', 'i18n', 'dictionaries', 'zh.json'), '{"a":"A"}')
+  assert.match(run(['check'], dir), /check ok: 2 locale/)
+})
+
+test('init follows a Nuxt app layout into app/i18n', () => {
+  const dir = freshDir()
+  mkdirSync(join(dir, 'app', 'pages'), { recursive: true })
+  writeFileSync(join(dir, 'nuxt.config.ts'), 'export default {}\n')
+  run(['init'], dir)
+  assert.equal(existsSync(join(dir, 'app', 'i18n', 'config.ts')), true)
+  assert.equal(existsSync(join(dir, 'i18n')), false)
+})
+test('check defaults to app/i18n when it exists', () => {
+  const dir = freshDir()
+  mkdirSync(join(dir, 'app', 'i18n', 'dictionaries'), { recursive: true })
+  writeFileSync(join(dir, 'app', 'i18n', 'dictionaries', 'en.json'), '{"a":"A"}')
+  writeFileSync(join(dir, 'app', 'i18n', 'dictionaries', 'zh.json'), '{"a":"A"}')
+  assert.match(run(['check'], dir), /check ok: 2 locale/)
+})
+test('init wires index.ts for a Next.js app', () => {
+  const dir = freshDir()
+  mkdirSync(join(dir, 'src', 'app'), { recursive: true })
+  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"next":"16.0.0"}}')
+  const out = run(['init'], dir)
+  assert.match(out, /detected next/)
+  const index = readFileSync(join(dir, 'src', 'i18n', 'index.ts'), 'utf8')
+  assert.match(index, /from '@yuzhuc\/i18n\/next'/)
+  assert.match(index, /localeMetadata/)
+  assert.match(index, /from '@yuzhuc\/i18n\/react-trans'/)
+})
+
+test('init wires index.ts for a Nuxt app', () => {
+  const dir = freshDir()
+  mkdirSync(join(dir, 'app', 'pages'), { recursive: true })
+  writeFileSync(join(dir, 'nuxt.config.ts'), 'export default {}\n')
+  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"nuxt":"4.0.0"}}')
+  const out = run(['init'], dir)
+  assert.match(out, /detected nuxt/)
+  const index = readFileSync(join(dir, 'app', 'i18n', 'index.ts'), 'utf8')
+  assert.match(index, /from '@yuzhuc\/i18n\/nuxt'/)
+  assert.match(index, /from '@yuzhuc\/i18n\/head'/)
+})
+
+test('init falls back to the generic index without a manifest', () => {
+  const dir = freshDir()
+  const out = run(['init'], dir)
+  assert.doesNotMatch(out, /detected/)
+  const index = readFileSync(join(dir, 'i18n', 'index.ts'), 'utf8')
+  assert.doesNotMatch(index, /i18n\/next/)
+  assert.match(index, /defineI18n\(\{ locales, defaultLocale, messages/)
+})
+
+test('init prefers the framework over its UI library', () => {
+  const dir = freshDir()
+  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"next":"16.0.0","react":"19.0.0"}}')
+  const out = run(['init'], dir)
+  assert.match(out, /detected next/)
+  assert.doesNotMatch(out, /detected react/)
+})
+
+test('init keeps a root-mode Next.js app at the root i18n', () => {
+  const dir = freshDir()
+  mkdirSync(join(dir, 'app', '[locale]'), { recursive: true })
+  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"next":"16.0.0"}}')
+  run(['init'], dir)
+  assert.equal(existsSync(join(dir, 'i18n', 'config.ts')), true)
+  assert.equal(existsSync(join(dir, 'app', 'i18n')), false)
+})
+
+test('init keeps a root-mode Nuxt app at the root i18n', () => {
+  const dir = freshDir()
+  mkdirSync(join(dir, 'pages'), { recursive: true })
+  writeFileSync(join(dir, 'nuxt.config.ts'), 'export default {}\n')
+  writeFileSync(join(dir, 'package.json'), '{"dependencies":{"nuxt":"4.0.0"}}')
+  run(['init'], dir)
+  assert.equal(existsSync(join(dir, 'i18n', 'config.ts')), true)
+})
+test('init --force overwrites templates but keeps dictionaries', () => {
+  const dir = freshDir()
+  run(['init'], dir)
+  writeFileSync(join(dir, 'i18n', 'config.ts'), '// custom\n')
+  writeFileSync(join(dir, 'i18n', 'dictionaries', 'en.json'), '{"a":"A"}\n')
+  const out = run(['init', '--force'], dir)
+  assert.match(out, /your content is kept/)
+  assert.match(readFileSync(join(dir, 'i18n', 'config.ts'), 'utf8'), /export const locales/)
+  assert.equal(readFileSync(join(dir, 'i18n', 'dictionaries', 'en.json'), 'utf8'), '{"a":"A"}\n')
+})
+
+test('init backs up the existing directory by default', () => {
+  const dir = freshDir()
+  run(['init'], dir)
+  writeFileSync(join(dir, 'i18n', 'config.ts'), '// custom\n')
+  const out = run(['init', '--force'], dir)
+  assert.match(out, /backup .*\.backup.\d{8}-\d{6}/)
+  const [stamp] = readdirSync(join(dir, 'i18n', '.backup'))
+  assert.match(stamp, /^\d{8}-\d{6}/)
+  assert.equal(
+    readFileSync(join(dir, 'i18n', '.backup', stamp, 'config.ts'), 'utf8'),
+    '// custom\n'
+  )
+  assert.equal(
+    readFileSync(join(dir, 'i18n', '.backup', stamp, 'dictionaries', 'en.json'), 'utf8'),
+    '{}\n'
+  )
+})
+
+test('init --no-backup skips the copy', () => {
+  const dir = freshDir()
+  run(['init'], dir)
+  run(['init', '--force', '--no-backup'], dir)
+  assert.equal(existsSync(join(dir, 'i18n', '.backup')), false)
+})
+
+test('init skips the backup when nothing will be written', () => {
+  const dir = freshDir()
+  run(['init'], dir)
+  run(['init'], dir)
+  assert.equal(existsSync(join(dir, 'i18n', '.backup')), false)
+})
+
+test('init keeps multiple backups side by side', () => {
+  const dir = freshDir()
+  run(['init'], dir)
+  run(['init', '--force'], dir)
+  run(['init', '--force'], dir)
+  assert.equal(readdirSync(join(dir, 'i18n', '.backup')).length, 2)
 })

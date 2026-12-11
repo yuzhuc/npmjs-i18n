@@ -23,6 +23,7 @@ import {
   planDomainRedirect,
   planLocaleRedirect,
   readLocaleCookie,
+  resolveClientLocale,
   schemeOf,
   serializeLocaleCookie,
   stripLocale,
@@ -858,4 +859,11 @@ test('createSeo binds splitSitemapRoutes', async () => {
   const { createSeo } = await import('../dist/esm/seo.js')
   const routes = [{ path: '/a' }, { path: '/b' }, { path: '/c' }]
   assert.equal(createSeo(i18n).splitSitemapRoutes(routes, 6).length, 2)
+})
+test('resolveClientLocale prefers the URL prefix, then the browser', () => {
+  assert.equal(resolveClientLocale(i18n, '/zh/home', ['en']), 'zh')
+  assert.equal(resolveClientLocale(i18n, '/home', 'zh-CN,zh;q=0.9'), 'zh')
+  assert.equal(resolveClientLocale(i18n, '/home', ['ja', 'en']), 'ja')
+  assert.equal(resolveClientLocale(i18n, '/home', null), 'en')
+  assert.equal(resolveClientLocale(i18n, '/home', 'zh', { preference: 'ja' }), 'ja')
 })
