@@ -8,7 +8,7 @@
  *   yuc-i18n sync [dir] [--default <locale>] [--write]
  *   yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]
  *
- * Writes config.ts, index.ts, READMEs and dictionaries/en.json
+ * Writes config.ts, index.ts, READMEs, config guides and dictionaries/en.json
  * + zh.json, plus plugins/i18n.ts and head.ts for Nuxt. The files are
  * framework-agnostic: Next.js, Nuxt, React and Vue apps import the same i18n.
  * Existing files are left alone unless --force is passed.
@@ -35,7 +35,7 @@ function usage(): string {
     '       yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]',
     '       yuc-i18n keys [dir] [--source <dir>] [--default <locale>]',
     '',
-    '  init     scaffold config.ts, index.ts, READMEs and empty dictionaries',
+    '  init     scaffold config.ts, index.ts, READMEs, config guides and empty dictionaries',
     '  check    report missing keys and placeholder drift (exit 1 on problems)',
     '  sync     fill missing keys from the default locale (preview unless --write)',
     '  pseudo   scaffold an accented pseudo locale for screenshot passes',
@@ -425,6 +425,623 @@ const HEAD_TS = [
   '',
 ].join('\n')
 
+/** `### title` + a fenced code block. */
+function snippet(title: string, fence: string, body: string[]): string[] {
+  return ['### ' + title, '', '```' + fence, ...body, '```', '']
+}
+
+/** Bullets plus the trailing blank line. */
+function bullets(items: string[]): string[] {
+  return [...items.map((item) => '- ' + item), '']
+}
+
+type GuideParts = {
+  title: string
+  have: string
+  filesHeader: string
+  files: string[]
+  snippets: string[]
+  doBullets: string[]
+  dontBullets: string[]
+  fields: string
+}
+
+/** One guide from parts: title, files, snippets, do/don't, fields, check. */
+function assembleGuide(parts: GuideParts, lang: ReadmeLang): string[] {
+  return [
+    parts.title,
+    '',
+    parts.have,
+    '',
+    parts.filesHeader,
+    '',
+    ...parts.files,
+    ...parts.snippets,
+    lang === 'en' ? '## Do' : '## 该做',
+    '',
+    ...bullets(parts.doBullets),
+    lang === 'en' ? "## Don't" : '## 不该做',
+    '',
+    ...bullets(parts.dontBullets),
+    parts.fields,
+    '',
+    lang === 'en' ? 'Run `yuc-i18n check` after editing dictionaries.' : '改完字典跑一遍 `yuc-i18n check`。',
+    '',
+  ]
+}
+
+/** Next wiring: App Router files, a render addendum, snippets, do/don't. */
+function nextGuideParts(render: Render, lang: ReadmeLang): GuideParts {
+  const en = lang === 'en'
+  const files = en
+    ? [
+        '| File | Why |',
+        '| --- | --- |',
+        '| `app/[language]/layout.tsx` | locale guard, per-locale `<html>`, provider, JSON-LD (`[language]` matches `localeParam`) |',
+        '| `app/[language]/<route>/page.tsx` | one per route; reads the locale with `getI18n` |',
+        '| `app/sitemap.ts` / `app/robots.ts` / `app/manifest.ts` | localized SEO routes |',
+        '| `app/not-found.tsx` + `app/not-found-locale.tsx` | the 404 recovers the locale from the URL |',
+      ]
+    : [
+        '| 文件 | 干嘛用 |',
+        '| --- | --- |',
+        '| `app/[language]/layout.tsx` | 语言守卫、当语言 `<html>`、provider、JSON-LD（`[language]` 对上 `localeParam`） |',
+        '| `app/[language]/<route>/page.tsx` | 每个路由一个，用 `getI18n` 读语言 |',
+        '| `app/sitemap.ts` / `app/robots.ts` / `app/manifest.ts` | 多语言 SEO 路由 |',
+        '| `app/not-found.tsx` + `app/not-found-locale.tsx` | 404 从 URL 里找回语言 |',
+      ]
+  files.push(
+    ...(render === 'static'
+      ? en
+        ? [
+            '| `app/(root)/layout.tsx` + `page.tsx` + `root-redirect.tsx` | `/` negotiates in the browser (cookie, browser, default) |',
+            '| `app/[language]/page.tsx` + `locale-bounce.tsx` | `/{locale}` shell bounces to the landing page |',
+            "| root `next.config.ts` | `output: 'export'`, `images.unoptimized` |",
+          ]
+        : [
+            '| `app/(root)/layout.tsx` + `page.tsx` + `root-redirect.tsx` | `/` 在浏览器里谈判（cookie、浏览器、默认语言） |',
+            '| `app/[language]/page.tsx` + `locale-bounce.tsx` | `/{locale}` 空壳跳到落地页 |',
+            "| 根目录 `next.config.ts` | `output: 'export'`、`images.unoptimized` |",
+          ]
+      : en
+        ? ['| `proxy.ts` (next to `app/`) | negotiates `/`, repairs prefixes, sets `Vary` |']
+        : ['| `proxy.ts`（跟 `app/` 放一起） | 谈判 `/`、修前缀、设 `Vary` |']),
+    '',
+    en ? 'When the source lives under `src/`, `app/` means `src/app/`.' : '源码在 `src/` 下时，`app/` 就是 `src/app/`。',
+    '',
+  )
+  const paramComment = en
+    ? '// The [language] segment must match localeParam in @/i18n/config.'
+    : '// [language] 段必须对上 @/i18n/config 里的 localeParam。'
+  const layoutBody = [
+    "import type { Metadata } from 'next'",
+    "import { notFound } from 'next/navigation'",
+    "import '../globals.css'",
+    "import { I18nProvider, baseUrl, getI18nLocaleOrNull, i18n, i18nStaticParams, localeParam, siteName } from '@/i18n'",
+    "import { getLocaleDirection } from '@yuzhuc/i18n'",
+    "import { generateWebsiteJsonLd, getMetadataBase, serializeJsonLd } from '@yuzhuc/i18n/seo'",
+    '',
+    'export const metadata: Metadata = {',
+    '  metadataBase: getMetadataBase(baseUrl),',
+    '  title: { template: `${siteName} | %s`, default: siteName },',
+    '},',
+    '',
+    'const websiteJsonLd = generateWebsiteJsonLd(i18n, { name: siteName, baseUrl })',
+    '',
+    'export const generateStaticParams = i18nStaticParams(i18n, { param: localeParam })',
+    '',
+    ...(render === 'static'
+      ? [
+          en ? '// Static export only: an unlisted locale has no server to answer for it.' : '// 仅静态导出：没预生成的语言没有服务器兜底。',
+          'export const dynamicParams = false',
+          '',
+        ]
+      : []),
+    paramComment,
+    'export default async function LanguageLayout({ children, params }: {',
+    '  children: React.ReactNode',
+    '  params: Promise<{ language: string }>',
+    '}) {',
+    '  const locale = await getI18nLocaleOrNull(params, i18n, { param: localeParam })',
+    '  if (locale === null) notFound()',
+    '  const dir = getLocaleDirection(locale)',
+    '  return (',
+    '    <html lang={locale} dir={dir}>',
+    '      <body>',
+    '        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(websiteJsonLd) }} />',
+    '        <I18nProvider locale={locale} messages={i18n.getMessages(locale)} defaultMessages={i18n.defaultMessages} dir={dir}>',
+    '          {children}',
+    '        </I18nProvider>',
+    '      </body>',
+    '    </html>',
+    '  )',
+    '}',
+  ]
+  const pageBody = [
+    "import { getI18n, i18n, localeParam } from '@/i18n'",
+    '',
+    paramComment,
+    'export default async function ExamplePage({ params }: {',
+    '  params: Promise<{ language: string }>',
+    '}) {',
+    '  const { t } = await getI18n(params, i18n, { param: localeParam })',
+    '',
+    '  return (',
+    '    <main>',
+    "      <h1>{t('example.title')}</h1>",
+    "      <p>{t('example.intro')}</p>",
+    '    </main>',
+    '  )',
+    '}',
+  ]
+  const serverBody = [
+    "import { createLocaleMiddleware, i18n, landingPath } from '@/i18n'",
+    '',
+    en ? '// No matcher on purpose: the helper already skips assets, APIs and dotted paths.' : '// 故意不写 matcher：helper 已经跳过静态资源、API 和带点的路径。',
+    'export const proxy = createLocaleMiddleware(i18n, { landingPath })',
+  ]
+  const redirectBody = [
+    "'use client'",
+    '',
+    "import { useEffect, useState } from 'react'",
+    "import { defaultLocale, i18n, landingPath } from '@/i18n'",
+    "import { LOCALE_COOKIE, planLocaleRedirect, readLocaleCookie } from '@yuzhuc/i18n/routing'",
+    '',
+    'export function RootRedirect({ linkText }: { linkText: string }) {',
+    '  const fallback = `/${defaultLocale}${landingPath}`',
+    '  const [target, setTarget] = useState(fallback)',
+    '  useEffect(() => {',
+    '    const languages = navigator.languages ?? [navigator.language]',
+    "    const negotiated = planLocaleRedirect(i18n, '/', languages.join(','), {",
+    '      preference: readLocaleCookie(document.cookie, LOCALE_COOKIE),',
+    '      landingPath,',
+    '    })',
+    '    const next = negotiated ?? fallback',
+    '    setTarget(next)',
+    '    window.location.replace(next + window.location.search)',
+    '  }, [fallback])',
+    '',
+    '  return (',
+    '    <p>',
+    '      <a href={target}>{linkText}</a>',
+    '    </p>',
+    '  )',
+    '}',
+  ]
+  const snippets = [
+    ...snippet(en ? 'The layout' : '布局', 'tsx', layoutBody),
+    ...snippet(en ? 'A page' : '页面', 'tsx', pageBody),
+    ...(render === 'static'
+      ? snippet(en ? 'The `/` negotiation' : '根路径谈判', 'tsx', redirectBody)
+      : snippet(en ? 'The proxy' : 'proxy', 'ts', serverBody)),
+  ]
+  const doBullets = [
+    ...(en
+      ? [
+          'Use one segment name everywhere: the `[language]` directory, `localeParam`, and every `getI18n` call agree.',
+          'Guard the layout: an undeclared locale calls `notFound()`, never renders default content under a foreign URL.',
+          'Prerender every locale with `generateStaticParams` from `i18nStaticParams`.',
+          'Add `site.notFound.*` keys to the dictionaries; the 404 page renders them.',
+          'Read the origin and the site name from the i18n module (`baseUrl`, `siteName`); never hardcode them in routes.',
+        ]
+      : [
+          '全站只用一个段名：`[language]` 目录、`localeParam`、每个 `getI18n` 调用三处对齐。',
+          '布局里守卫：没声明的语言调 `notFound()`，绝不在外语 URL 下渲染默认语言的内容。',
+          '用 `i18nStaticParams` 的 `generateStaticParams` 把每种语言都预生成。',
+          '字典里加上 `site.notFound.*`，404 页要渲染它们。',
+          '域名和站名从 i18n 模块读（`baseUrl`、`siteName`），别硬编码在路由里。',
+        ]),
+    ...(render === 'static'
+      ? en
+        ? [
+            'Set `dynamicParams = false` in the `[language]` layout: an unlisted locale has no server to answer for it.',
+            "Mark `sitemap.ts`, `robots.ts` and `manifest.ts` with `export const dynamic = 'force-static'`.",
+            'Give crawlers the default-language card on `/` and visitors the redirect; without JS the link is the way through (App Router cannot emit a meta refresh).',
+          ]
+        : [
+            '`[language]` 布局里设 `dynamicParams = false`：没预生成的语言没有服务器兜底。',
+            "`sitemap.ts`、`robots.ts`、`manifest.ts` 都加 `export const dynamic = 'force-static'`。",
+            '`/` 给爬虫默认语言卡片、给访客跳转；没 JS 时靠链接过去（App Router 发不出 meta refresh）。',
+          ]
+      : en
+        ? ['Let the proxy own `/` and every redirect; pages only read the locale.']
+        : ['`/` 和跳转全归 proxy；页面只读语言。']),
+  ]
+  const dontBullets = [
+    ...(en
+      ? [
+          'Do not render the default locale under an undeclared path: `/fr` showing English poisons caches and SEO.',
+          'Do not scatter locale logic: the layout guards, pages just call `getI18n`.',
+          'Do not ship a bare `not-found.tsx`: without its locale pair it speaks no language.',
+        ]
+      : [
+          '别在没声明的路径下渲染默认语言：`/fr` 显示英文会污染缓存和 SEO。',
+          '别把语言逻辑撒得到处都是：布局守卫，页面只调 `getI18n`。',
+          '别只放一个光秃秃的 `not-found.tsx`：没有语言搭档它什么语言都不说。',
+        ]),
+    ...(render === 'static'
+      ? en
+        ? [
+            'Do not add `proxy.ts`: a static export has no server, so it never runs.',
+            'Do not read request-time data (`headers()`, `cookies()`) in prerendered routes.',
+          ]
+        : [
+            '别加 `proxy.ts`：静态导出没有服务器，它永远不会跑。',
+            '别在预生成的路由里读请求时数据（`headers()`、`cookies()`）。',
+          ]
+      : en
+        ? [
+            'Do not add a `matcher` with a nested regex: on Next 16 it silently stops matching, and the helper already skips assets, APIs and dotted paths.',
+            'Do not build a client-side `/` negotiation page; the proxy already decided.',
+          ]
+        : [
+            '别加带嵌套正则的 `matcher`：Next 16 下它会静默失效，而 helper 本来就跳过静态资源、API 和带点的路径。',
+            '别再做客户端的 `/` 谈判页；proxy 已经决定了。',
+          ]),
+  ]
+  return {
+    title: en ? `# Wiring i18n - Next.js (${render})` : `# i18n \u914d\u7f6e - Next.js (${render})`,
+    have: en
+      ? 'You already have `config.ts`, `index.ts` and `dictionaries/` from `init`. Wire the App Router around them; every route imports from `@/i18n`.'
+      : '`init` 已经生成了 `config.ts`、`index.ts` 和 `dictionaries/`。围绕它们接 App Router；所有路由都从 `@/i18n` import。',
+    filesHeader: en ? '## Create' : '## 要建的文件',
+    files,
+    snippets,
+    doBullets,
+    dontBullets,
+    fields:
+      en
+        ? 'Config fields this wiring uses: `localeParam`, `landingPath`, `baseUrl`, `siteName`' + (render === 'static' ? ', `ogLocaleMap`' : '') + ' (meanings: `config.ts fields` in README).'
+        : '这套接线用到的 `config.ts` 字段：`localeParam`、`landingPath`、`baseUrl`、`siteName`' + (render === 'static' ? '、`ogLocaleMap`' : '') + '（含义见 README 的 `config.ts 字段`）。',
+  }
+}
+
+/** Nuxt wiring: pages, routes, a render addendum, snippets, do/don't. */
+function nuxtGuideParts(render: Render, lang: ReadmeLang): GuideParts {
+  const en = lang === 'en'
+  const files = en
+    ? [
+        '| File | Why |',
+        '| --- | --- |',
+        '| `app/app.vue` (merge!) | locale watch (URL wins), title template, per-locale `<html>` |',
+        '| `app/error.vue` | locale-aware error page with a full-load way back |',
+        '| `server/routes/sitemap.xml.ts` / `robots.txt.ts` / `site.webmanifest.ts` | localized SEO routes |',
+        '| `app/pages/[language]/<name>.vue` | one per route; validates the param, translates, sets head |',
+        '| root `nuxt.config.ts` | `runtimeConfig.public.siteUrl` (empty means relative URLs) |',
+      ]
+    : [
+        '| 文件 | 干嘛用 |',
+        '| --- | --- |',
+        '| `app/app.vue`（合并！） | 语言 watcher（URL 赢）、标题模板、当语言 `<html>` |',
+        '| `app/error.vue` | 知道语言的错误页，整页加载回去 |',
+        '| `server/routes/sitemap.xml.ts` / `robots.txt.ts` / `site.webmanifest.ts` | 多语言 SEO 路由 |',
+        '| `app/pages/[language]/<name>.vue` | 每个路由一个：校验参数、翻译、设 head |',
+        '| 根目录 `nuxt.config.ts` | `runtimeConfig.public.siteUrl`（空就是相对地址） |',
+      ]
+  files.push(
+    ...(render === 'static'
+      ? en
+        ? [
+            '| `app/pages/index.vue` | `/` negotiates in the browser, with a no-JS meta refresh |',
+            '| `app/pages/[language]/index.vue` | `/{locale}` shell bounces to the landing page |',
+            '| root `nuxt.config.ts` | `nitro.prerender.routes` lists every URL the export must contain |',
+          ]
+        : [
+            '| `app/pages/index.vue` | `/` 在浏览器里谈判，带无 JS 的 meta refresh |',
+            '| `app/pages/[language]/index.vue` | `/{locale}` 空壳跳到落地页 |',
+            '| 根目录 `nuxt.config.ts` | `nitro.prerender.routes` 列出导出必须包含的每个 URL |',
+          ]
+      : en
+        ? ['| `server/middleware/i18n.ts` | negotiates `/`, repairs prefixes (three lines) |']
+        : ['| `server/middleware/i18n.ts` | 谈判 `/`、修前缀（三行） |']),
+    '',
+    en ? 'Without the `app/` layout, drop the `app/` prefix (`app.vue`, `pages/`, ...).' : '没有 `app/` 目录布局时，去掉 `app/` 前缀（`app.vue`、`pages/`……）。',
+    '',
+  )
+  const dictComment = en ? '// Add `example.*` keys to the dictionaries.' : '// 字典里加上 `example.*`。'
+  const pageBody = [
+    '<script setup lang="ts">',
+    "import { i18n, useLocalePageMeta, useTranslations } from '~/i18n'",
+    '',
+    'definePageMeta({ validate: (route) => i18n.hasLocale(String(route.params.language)) })',
+    '',
+    'const t = useTranslations(i18n)',
+    '',
+    dictComment,
+    'useLocalePageMeta(',
+    "  '/example',",
+    "  () => t('example.title'),",
+    "  () => t('example.description'),",
+    ')',
+    '</script>',
+    '',
+    '<template>',
+    '  <div>',
+    "    <h1>{{ t('example.title') }}</h1>",
+    "    <p>{{ t('example.intro') }}</p>",
+    '  </div>',
+    '</template>',
+  ]
+  const watchBody = [
+    '<script setup lang="ts">',
+    "import { i18n, siteName, useI18n, type Locale } from '~/i18n'",
+    '',
+    'const { locale, dir, setLocale } = useI18n<Locale>()',
+    'const route = useRoute()',
+    '',
+    en ? '// The URL wins for `/[language]/...`; the plugin only seeds locale-less pages.' : '// `/[language]/...` 以 URL 为准；插件只给没带语言的页面定初始值。',
+    'watch(() => route.params.language, (value) => {',
+    "  if (typeof value === 'string' && i18n.hasLocale(value)) setLocale(value)",
+    '}, { immediate: true })',
+    '',
+    'useHead({ titleTemplate: (title) => (title ? `${siteName} | ${title}` : siteName) })',
+    'useHead(() => ({ htmlAttrs: { lang: locale.value, dir: dir.value } }))',
+    '</script>',
+  ]
+  const middlewareBody = [
+    "import { createLocaleServerMiddleware, i18n, landingPath } from '~/i18n'",
+    '',
+    'export default createLocaleServerMiddleware(i18n, { landingPath })',
+  ]
+  const prerenderBody = [
+    "import { createSsgPlan } from '@yuzhuc/i18n/render'",
+    "import { i18n } from './app/i18n' // './i18n' without the app/ layout",
+    '',
+    en ? '// List every page route here, without locale prefixes.' : '// 这里列全每个页面路由，不带语言前缀。',
+    "const plan = createSsgPlan(i18n, { paths: ['/', '/home'] })",
+    '',
+    'export default defineNuxtConfig({',
+    "  runtimeConfig: { public: { siteUrl: '' } },",
+    '  nitro: { prerender: { routes: [',
+    "    '/',",
+    '    ...i18n.locales.map((locale) => `/${locale}`),',
+    '    ...plan.routes,',
+    "    '/sitemap.xml',",
+    "    '/robots.txt',",
+    "    '/site.webmanifest',",
+    '  ] } },',
+    '})',
+  ]
+  const snippets = [
+    ...snippet(en ? 'A page' : '页面', 'vue', pageBody),
+    ...snippet(en ? 'The locale watch (merge into app.vue)' : '语言 watcher（合并进 app.vue）', 'vue', watchBody),
+    ...(render === 'static'
+      ? snippet(en ? 'Prerender routes' : '预生成路由', 'ts', prerenderBody)
+      : snippet(en ? 'The middleware' : '中间件', 'ts', middlewareBody)),
+  ]
+  const doBullets = [
+    ...(en
+      ? [
+          'Validate every `[language]` page: `definePageMeta({ validate: (route) => i18n.hasLocale(String(route.params.language)) })`.',
+          'Let the URL win for `/[language]/...`; the plugin only seeds pages that carry no locale.',
+          'List every page route in the sitemap, without locale prefixes.',
+          'Read the origin from `useRuntimeConfig(event).public.siteUrl` through `getBaseUrl`; set `NUXT_PUBLIC_SITE_URL` in production.',
+          'Give the error page a full load back: the error state must be cleared, not routed around.',
+        ]
+      : [
+          '每个 `[language]` 页面都校验：`definePageMeta({ validate: (route) => i18n.hasLocale(String(route.params.language)) })`。',
+          '`/[language]/...` 以 URL 为准；插件只给没带语言的页面定初始值。',
+          'sitemap 里列全每个页面路由，不带语言前缀。',
+          '域名从 `useRuntimeConfig(event).public.siteUrl` 经 `getBaseUrl` 读；生产设 `NUXT_PUBLIC_SITE_URL`。',
+          '错误页整页加载回去：错误状态必须清掉，不能绕过去。',
+        ]),
+    ...(render === 'static'
+      ? en
+        ? [
+            'Prerender every URL: locale roots, all `createSsgPlan` routes, plus `/sitemap.xml`, `/robots.txt` and `/site.webmanifest`.',
+            'Keep the `noscript` meta refresh on negotiation shells so no-JS browsers still land.',
+          ]
+        : [
+            '预生成每个 URL：语言根、`createSsgPlan` 的全部路由，再加 `/sitemap.xml`、`/robots.txt`、`/site.webmanifest`。',
+            '谈判空壳保留 `noscript` 的 meta refresh，没 JS 的浏览器也能到。',
+          ]
+      : en
+        ? ['Let the middleware own `/`; no `pages/index.vue` needed.']
+        : ['`/` 归中间件；不需要 `pages/index.vue`。']),
+  ]
+  const dontBullets = [
+    ...(en
+      ? [
+          'Do not overwrite `app.vue` blindly: merge the locale watch and the head calls into yours.',
+          'Do not skip `error.vue`: the default error page speaks no language.',
+          'Do not hardcode the origin in routes; an empty `siteUrl` means relative URLs.',
+        ]
+      : [
+          '别直接覆盖 `app.vue`：把语言 watcher 和 head 调用合并进去。',
+          '别跳过 `error.vue`：默认错误页什么语言都不说。',
+          '别在路由里硬编码域名；`siteUrl` 留空就是相对地址。',
+        ]),
+    ...(render === 'static'
+      ? en
+        ? [
+            'Do not add `server/middleware/i18n.ts`: prerendering never runs it.',
+            'Do not forget new pages in `prerender.routes`: missing URLs 404 after `nuxt generate`.',
+          ]
+        : [
+            '别加 `server/middleware/i18n.ts`：预生成根本不跑它。',
+            '别漏了 `prerender.routes` 里的新页面：缺的 URL 在 `nuxt generate` 后 404。',
+          ]
+      : en
+        ? ['Do not add a `pages/index.vue` negotiation page; the middleware already redirects `/`.']
+        : ['别加 `pages/index.vue` 谈判页；中间件已经把 `/` 跳走了。']),
+  ]
+  return {
+    title: en ? `# Wiring i18n - Nuxt (${render})` : `# i18n 配置 - Nuxt (${render})`,
+    have: en
+      ? 'You already have `config.ts`, `index.ts`, `dictionaries/`, `head.ts` and `plugins/i18n.ts` from `init`. Wire Nuxt around them; every page imports from `~/i18n`.'
+      : '`init` 已经生成了 `config.ts`、`index.ts`、`dictionaries/`、`head.ts` 和 `plugins/i18n.ts`。围绕它们接 Nuxt；所有页面都从 `~/i18n` import。',
+    filesHeader: en ? '## Create' : '## 要建的文件',
+    files,
+    snippets,
+    doBullets,
+    dontBullets,
+    fields:
+      en
+        ? 'Config fields this wiring uses: `landingPath`, `siteName`' + (render === 'static' ? ', `ogLocaleMap`' : '') + ' (meanings: `config.ts fields` in README).'
+        : '这套接线用到的 `config.ts` 字段：`landingPath`、`siteName`' + (render === 'static' ? '、`ogLocaleMap`' : '') + '（含义见 README 的 `config.ts 字段`）。',
+  }
+}
+
+/** React/Vue wiring: provider/plugin steps, snippets, do/don't. */
+function spaGuideParts(framework: Framework, lang: ReadmeLang): GuideParts {
+  const en = lang === 'en'
+  const react = framework === 'react'
+  const name = react ? 'React' : 'Vue'
+  const steps = react
+    ? en
+      ? [
+          '1. Mount one `I18nProvider` with the current locale and its messages; own the locale in `useState` (the provider itself never switches).',
+          '2. Render a switcher from `i18n.locales` + `displayNames`; resolve the choice with `i18n.resolveLocale`.',
+          '3. Persist the choice (`localStorage`) and re-apply it on start; sync `document.documentElement.lang`/`dir` on change.',
+        ]
+      : [
+          '1. 挂一个 `I18nProvider`，传当前语言和字典；语言放 `useState` 里自己管（provider 自己不切换）。',
+          '2. 用 `i18n.locales` + `displayNames` 渲染切换器，选项经 `i18n.resolveLocale` 过一遍。',
+          '3. 选项存 `localStorage`，启动重读；语言一变就同步 `document.documentElement.lang`/`dir`。',
+        ]
+    : en
+      ? [
+          '1. Install the plugin once: `app.use(createI18nPlugin(i18n, { detect: true }))` detects (browser + stored cookie) and persists the choice.',
+          '2. Render a switcher from `i18n.locales` + `displayNames` with `useLocale`, switching through the `setLocale` from `useI18n()`.',
+          '3. Sync `document.documentElement.lang`/`dir` from `useI18n()`; with vue-router pass `{ router, param }` so URLs carry the locale.',
+        ]
+      : [
+          '1. 装一次插件：`app.use(createI18nPlugin(i18n, { detect: true }))` 自动探测（浏览器 + 存过的 cookie）并持久化选项。',
+          '2. 用 `i18n.locales` + `displayNames` 配 `useLocale` 渲染切换器，经 `useI18n()` 的 `setLocale` 切换。',
+          '3. 从 `useI18n()` 同步 `document.documentElement.lang`/`dir`；用 vue-router 就传 `{ router, param }` 让 URL 带语言。',
+        ]
+  const whereComment = en ? '// or wherever init put it' : '// 或 init 生成的实际位置'
+  const rootBody = [
+    "import { useEffect, useState } from 'react'",
+    "import { I18nProvider, displayNames, i18n, useTranslations, type Locale } from './i18n' " + whereComment,
+    "import { getLocaleDirection } from '@yuzhuc/i18n'",
+    '',
+    'function LanguageSwitcher({ locale, onChange }: { locale: Locale; onChange: (locale: Locale) => void }) {',
+    '  return (',
+    '    <select value={locale} onChange={(event) => onChange(i18n.resolveLocale(event.target.value))}>',
+    '      {i18n.locales.map((code) => (',
+    '        <option key={code} value={code}>{displayNames[code].native}</option>',
+    '      ))}',
+    '    </select>',
+    '  )',
+    '}',
+    '',
+    'function Page() {',
+    '  const t = useTranslations(i18n)',
+    "  return <h1>{t('example.title')}</h1>",
+    '}',
+    '',
+    'export function App() {',
+    "  const [locale, setLocale] = useState<Locale>(() => i18n.resolveLocale(localStorage.getItem('locale')))",
+    '  useEffect(() => {',
+    '    document.documentElement.lang = locale',
+    '    document.documentElement.dir = getLocaleDirection(locale)',
+    "    localStorage.setItem('locale', locale)",
+    '  }, [locale])',
+    '  return (',
+    '    <I18nProvider locale={locale} messages={i18n.getMessages(locale)} defaultMessages={i18n.defaultMessages}>',
+    '      <LanguageSwitcher locale={locale} onChange={setLocale} />',
+    '      <Page />',
+    '    </I18nProvider>',
+    '  )',
+    '}',
+  ]
+  const installBody = [
+    "import { createApp } from 'vue'",
+    "import { createI18nPlugin, i18n } from './i18n' " + whereComment,
+    "import App from './App.vue'",
+    '',
+    "createApp(App).use(createI18nPlugin(i18n, { detect: true })).mount('#app')",
+  ]
+  const switcherBody = [
+    '<script setup lang="ts">',
+    "import { watchEffect } from 'vue'",
+    "import { displayNames, i18n, useI18n, useLocale, useTranslations } from './i18n'",
+    '',
+    'const locale = useLocale()',
+    'const { dir, setLocale } = useI18n()',
+    'const t = useTranslations(i18n)',
+    '',
+    'watchEffect(() => {',
+    '  document.documentElement.lang = locale.value',
+    '  document.documentElement.dir = dir.value',
+    '})',
+    '</script>',
+    '',
+    '<template>',
+    '  <select :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value)">',
+    '    <option v-for="code in i18n.locales" :key="code" :value="code">{{ displayNames[code].native }}</option>',
+    '  </select>',
+    "  <h1>{{ t('example.title') }}</h1>",
+    '</template>',
+  ]
+  const snippets = react
+    ? snippet(en ? 'Root + page' : '根 + 页面', 'tsx', rootBody)
+    : [...snippet(en ? 'Install' : '安装', 'ts', installBody), ...snippet(en ? 'Switcher + page' : '切换器 + 页面', 'vue', switcherBody)]
+  const doBullets = [
+    ...(en
+      ? [
+          react ? 'Mount exactly one provider at the root.' : 'Install the plugin once, at the root.',
+          'Resolve every external value with `i18n.resolveLocale`: storage, query params, router segments.',
+          'Split dictionaries per locale and load on demand (`createLocaleLoader` + `useLazyLocale`) once they grow.',
+        ]
+      : [
+          react ? '根上只挂一个 provider。' : '根上只装一次插件。',
+          '外面来的值一律经 `i18n.resolveLocale` 过一遍：存储、query 参数、路由段。',
+          '字典变大后按语言拆分，用 `createLocaleLoader` + `useLazyLocale` 按需加载。',
+        ]),
+    ...(react
+      ? en
+        ? ['Client-only React without routing can use `createLocaleStore` + `useLocaleStore` instead of `useState` (the store writes the cookie).']
+        : ['无路由的纯客户端 React 可以用 `createLocaleStore` + `useLocaleStore` 代替 `useState`（store 会写 cookie）。']
+      : en
+        ? ['With vue-router, pass `{ router, param }` to the plugin and give routes a matching segment instead of guarding by hand.']
+        : ['用 vue-router 就给插件传 `{ router, param }`、路由里放同名段，别手写守卫。']),
+  ]
+  const dontBullets = en
+    ? [
+        react ? 'Do not mount nested providers.' : 'Do not install the plugin twice.',
+        'Do not bundle all locales upfront in a big app; lazy-load them.',
+        'Do not leave `document.documentElement.lang` stale after a switch.',
+        'Do not trust raw locale strings; always resolve them with `i18n.resolveLocale`.',
+      ]
+    : [
+        react ? '别嵌套挂 provider。' : '别装两次插件。',
+        '大项目别把所有语言全打进首屏包；懒加载。',
+        '切换后别忘了同步 `document.documentElement.lang`。',
+        '别信裸的语言字符串；一律经 `i18n.resolveLocale` 过一遍。',
+      ]
+  return {
+    title: en ? `# Wiring i18n - ${name}` : `# i18n 配置 - ${name}`,
+    have: en
+      ? react
+        ? 'You already have `config.ts`, `index.ts` and `dictionaries/` from `init`. Mount one `I18nProvider` at the root; components import from the i18n module.'
+        : 'You already have `config.ts`, `index.ts` and `dictionaries/` from `init`. Install the plugin once at the root; components import from the i18n module.'
+      : react
+        ? '`init` 已经生成了 `config.ts`、`index.ts` 和 `dictionaries/`。在根上挂一个 `I18nProvider`；组件都从 i18n 模块 import。'
+        : '`init` 已经生成了 `config.ts`、`index.ts` 和 `dictionaries/`。在根上装一次插件；组件都从 i18n 模块 import。',
+    filesHeader: en ? '## Wire' : '## 接线步骤',
+    files: [...steps, ''],
+    snippets,
+    doBullets,
+    dontBullets,
+    fields: en
+      ? 'This wiring needs no extra `config.ts` fields; add `localeParam` when your router prefixes locales.'
+      : '这套接线不需要加 `config.ts` 字段；路由带语言前缀时再加 `localeParam`。',
+  }
+}
+
+/** The per-framework wiring guide: CONFIG.md (en) and CONFIG_zh.md (zh). */
+function configGuideMd(framework: Framework, render: Render | undefined, lang: ReadmeLang): string {
+  const parts =
+    framework === 'next'
+      ? nextGuideParts(render ?? 'server', lang)
+      : framework === 'nuxt'
+        ? nuxtGuideParts(render ?? 'server', lang)
+        : spaGuideParts(framework, lang)
+  return assembleGuide(parts, lang).join('\n')
+}
+
 /**
  * True when the source lives under `src/` (Next `src/app`, Vite, Vue):
  * scaffolding follows it there.
@@ -618,6 +1235,8 @@ async function init(args: string[]): Promise<number> {
     { file: join(dir, 'index.ts'), content: indexTs(framework) },
     { file: join(dir, 'README.md'), content: readmeMd(framework, 'en', render) },
     { file: join(dir, 'README_zh.md'), content: readmeMd(framework, 'zh', render) },
+    { file: join(dir, 'CONFIG.md'), content: configGuideMd(framework, render, 'en') },
+    { file: join(dir, 'CONFIG_zh.md'), content: configGuideMd(framework, render, 'zh') },
     { file: join(dir, 'dictionaries', 'en.json'), content: EMPTY_DICT },
     { file: join(dir, 'dictionaries', 'zh.json'), content: EMPTY_DICT },
   ]

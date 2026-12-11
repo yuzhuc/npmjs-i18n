@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.6.0
+- CLI：`init` 按框架生成接线指南 `CONFIG.md`（英文）+ `CONFIG_zh.md`（中文）：要建哪些文件、该做/不该做、带代码片段（Next/Nuxt 按 server/static 出两套，React/Vue 出 SPA 版）
+
 ## 0.5.0
 - CLI：`init` 不再生成 `templates/`（配置参考与代码参考整体拿掉，回到 config/index/README/字典 + Nuxt head/plugin 的极简输出）；README 的 `## templates` 小节同步删除
 

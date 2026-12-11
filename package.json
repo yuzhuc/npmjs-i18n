@@ -1,6 +1,6 @@
 {
   "name": "@yuzhuc/i18n",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Type-safe i18n for Next.js, Nuxt, React and Vue: one package, per-render-mode entry points.",
   "license": "MIT",
   "author": "yuzhuc",
