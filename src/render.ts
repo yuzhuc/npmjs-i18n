@@ -349,9 +349,11 @@ export type LocaleStoreOptions = {
  * ```
  */
 /** `navigator.languages` as an Accept-Language header, on the client only. */
-// Same three lines as vue.ts: this module stays framework-free.
+// Same gate as vue.ts, kept local so this module stays framework-free:
+// Node 21+ has a navigator with the server OS locale, so `window`
+// (absent there) is the real client signal, not `navigator`.
 function browserLanguages(): string | null {
-  if (typeof navigator === 'undefined') return null
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return null
   return navigator.languages.length > 0 ? navigator.languages.join(',') : navigator.language
 }
 

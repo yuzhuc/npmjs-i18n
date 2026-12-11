@@ -68,6 +68,8 @@ test('setLocale writes the choice back to the cookie', () => {
 
 test('detect starts from the browser languages when nothing else applies', () => {
   const previous = globalThis.navigator
+  const previousWindow = globalThis.window
+  globalThis.window = {}
   Object.defineProperty(globalThis, 'navigator', {
     value: { languages: ['zh-CN'], language: 'zh-CN' },
     configurable: true,
@@ -86,5 +88,7 @@ test('detect starts from the browser languages when nothing else applies', () =>
     )
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: previous, configurable: true })
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
   }
 })

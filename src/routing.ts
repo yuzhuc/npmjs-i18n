@@ -438,7 +438,12 @@ export function resolveClientLocale<L extends string, M extends MessagesByLocale
   const prefixed = stripLocale(i18n, inner)
   if (prefixed !== null) return prefixed.locale
   if (languages === undefined) {
-    languages = typeof navigator === 'undefined' ? null : navigator.languages.join(',')
+    // Node 21+ has a navigator with the server OS locale; without `window`
+    // there is no visitor to read, so negotiation falls back to the default.
+    languages =
+      typeof window === 'undefined' || typeof navigator === 'undefined'
+        ? null
+        : navigator.languages.join(',')
   }
   const header = typeof languages === 'string' || languages === null ? languages : languages.join(',')
   return negotiateLocale(i18n, header, options)

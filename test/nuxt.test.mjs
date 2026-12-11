@@ -243,6 +243,8 @@ test('on the client the URL prefix wins without any request', () => {
 
 test('on the client an unprefixed URL negotiates like the server', () => {
   const prevLocation = globalThis.location
+  const prevWindow = globalThis.window
+  Object.defineProperty(globalThis, 'window', { value: {}, configurable: true })
   const prevDocument = globalThis.document
   const prevNavigator = globalThis.navigator
   Object.defineProperty(globalThis, 'location', {
@@ -266,6 +268,8 @@ test('on the client an unprefixed URL negotiates like the server', () => {
   } finally {
     if (prevLocation === undefined) delete globalThis.location
     else globalThis.location = prevLocation
+    if (prevWindow === undefined) delete globalThis.window
+    else globalThis.window = prevWindow
     if (prevDocument === undefined) delete globalThis.document
     else globalThis.document = prevDocument
     Object.defineProperty(globalThis, 'navigator', { value: prevNavigator, configurable: true })
@@ -273,14 +277,21 @@ test('on the client an unprefixed URL negotiates like the server', () => {
 })
 
 test('the app router guards client-side navigation', () => {
-  const guards = []
-  const { nuxtApp } = fakeNuxtApp(undefined)
-  nuxtApp.$router = { beforeEach(guard) { guards.push(guard) } }
-  createNuxtI18nPlugin(i18n)(nuxtApp)
-  assert.equal(guards.length, 1)
-  assert.equal(installedLocale(nuxtApp), 'en')
-  guards[0]({ path: '/zh/home', params: { locale: 'zh' } })
-  assert.equal(installedLocale(nuxtApp), 'zh')
+  const prevWindow = globalThis.window
+  globalThis.window = {}
+  try {
+    const guards = []
+    const { nuxtApp } = fakeNuxtApp(undefined)
+    nuxtApp.$router = { beforeEach(guard) { guards.push(guard) } }
+    createNuxtI18nPlugin(i18n)(nuxtApp)
+    assert.equal(guards.length, 1)
+    assert.equal(installedLocale(nuxtApp), 'en')
+    guards[0]({ path: '/zh/home', params: { locale: 'zh' } })
+    assert.equal(installedLocale(nuxtApp), 'zh')
+  } finally {
+    if (prevWindow === undefined) delete globalThis.window
+    else globalThis.window = prevWindow
+  }
 })
 
 test('the guard can be disabled', () => {
@@ -288,6 +299,17 @@ test('the guard can be disabled', () => {
   const { nuxtApp } = fakeNuxtApp(undefined)
   nuxtApp.$router = { beforeEach(guard) { guards.push(guard) } }
   createNuxtI18nPlugin(i18n, { router: false })(nuxtApp)
+  assert.equal(guards.length, 0)
+})
+
+test('the guard is skipped on the server', () => {
+  // No `window`: without a visitor the guard cannot negotiate, and a static
+  // `/` shell must survive prerendering, so nothing registers.
+  assert.equal(globalThis.window, undefined)
+  const guards = []
+  const { nuxtApp } = fakeNuxtApp(undefined)
+  nuxtApp.$router = { beforeEach(guard) { guards.push(guard) } }
+  createNuxtI18nPlugin(i18n)(nuxtApp)
   assert.equal(guards.length, 0)
 })
 

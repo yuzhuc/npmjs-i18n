@@ -68,7 +68,9 @@ export type VueI18nContext<L extends string = string, D = MessageTree> = {
 
 /** `navigator.languages` as an Accept-Language header, on the client only. */
 function navigatorLanguages(): string | null {
-  if (typeof navigator === 'undefined') return null
+  // Node 21+ has a global navigator carrying the server OS locale, so
+  // `window` (absent there) is the real client signal, not `navigator`.
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return null
   return navigator.languages.length > 0 ? navigator.languages.join(',') : navigator.language
 }
 
@@ -132,6 +134,7 @@ export type VueI18nPluginOptions = {
   /**
    * Wires the router: unprefixed paths are redirected to a locale, and a
    * `/[locale]/…` route sets the locale on every navigation.
+   * Client-only: skipped on the server, where the middleware owns redirects.
    */
   router?: RouterLike
   /** Route segment name. Defaults to `'locale'`. */
@@ -187,7 +190,9 @@ export function createI18nPlugin<
       app.config.globalProperties.$t = translate
       app.config.globalProperties.$i18n = context
 
-      if (options.router !== undefined) {
+      // Client-only: on the server the guard can neither see the visitor
+      // (headers stay in the middleware) nor let a static `/` shell prerender.
+      if (options.router !== undefined && typeof window !== 'undefined') {
         const param = options.param ?? 'locale'
         options.router.beforeEach((to) => {
           const target = planLocaleRedirect(i18n, to.path, navigatorLanguages(), {

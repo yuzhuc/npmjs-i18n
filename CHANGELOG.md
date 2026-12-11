@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.3
+- `vue/nuxt/render/routing`：读访客语言前先认 `window`——Node 21+ 自带全局 `navigator`（拿的是服务器系统语言），之前会漏进服务端谈判（中文系统上 `/` 跳 `/zh`），现在没 `window` 就按无访客处理、回默认语言
+- `vue`：路由守卫只在客户端注册——服务端本来也看不到请求头（谈判该走中间件），还顺手修了静态预渲染 `/` 被守卫 302 吃掉空壳的问题
+- CLI：Nuxt 指引加一条——`config.ts` 长出 `localeParam`/`landingPath` 后传给 `createNuxtI18nPlugin`，守卫和中间件对齐
+- 测试：凡读 `navigator` 的一律钉死 `window`，补服务端跳过守卫、无 window 忽略 `navigator` 两条
+
 ## 0.6.2
 - render：新增 `rootRedirectScript(i18n, { landingPath })`，给静态导出 `/` 空壳用的阻塞跳转脚本（cookie → 浏览器语言 → 默认语言，首帧前 `location.replace`，支持 `strategy`/`basePath`，插值全转义 `<` 防跳出；与 `planLocaleRedirect` 对拍一致）
 - CLI：静态指南改推阻塞脚本（Next 服务端组件直出 `<script>`，Nuxt `useHead` 进 `<head>`），`root-redirect`/`locale-bounce` 客户端组件退出指南；四套静态 Do/Don't 加首帧跳转条目；README 名单同步

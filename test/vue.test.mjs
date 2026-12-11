@@ -101,6 +101,8 @@ test('an unknown tag stays literal instead of throwing', async () => {
 
 test('the router option redirects unprefixed paths and syncs the URL locale', () => {
   const previous = globalThis.navigator
+  const previousWindow = globalThis.window
+  globalThis.window = {}
   Object.defineProperty(globalThis, 'navigator', {
     value: { languages: ['zh-CN'], language: 'zh-CN' },
     configurable: true,
@@ -135,6 +137,8 @@ test('the router option redirects unprefixed paths and syncs the URL locale', ()
     assert.deepEqual(router.guard({ path: '/fr/home', params: {} }), { path: '/zh/fr/home' })
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: previous, configurable: true })
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
   }
 })
 
@@ -142,6 +146,8 @@ test('the router guard keeps the query string and hash across the redirect', () 
   // Negotiation reads the ambient navigator, so pin it: the redirect target
   // is incidental here, the preserved query and hash are the point.
   const previous = globalThis.navigator
+  const previousWindow = globalThis.window
+  globalThis.window = {}
   Object.defineProperty(globalThis, 'navigator', {
     value: { languages: ['en'], language: 'en' },
     configurable: true,
@@ -156,6 +162,8 @@ test('the router guard keeps the query string and hash across the redirect', () 
     )
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: previous, configurable: true })
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
   }
 })
 
@@ -183,6 +191,8 @@ test('setLocale persists the choice to the cookie by default', () => {
 
 test('detect starts from the stored choice, then the browser languages', () => {
   const previousNavigator = globalThis.navigator
+  const previousWindow = globalThis.window
+  globalThis.window = {}
   const previousDocument = globalThis.document
   Object.defineProperty(globalThis, 'navigator', {
     value: { languages: ['zh'], language: 'zh' },
@@ -199,6 +209,8 @@ test('detect starts from the stored choice, then the browser languages', () => {
     assert.equal(stored.runWithContext(() => useI18n()).locale.value, 'en', 'the cookie wins')
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: previousNavigator, configurable: true })
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
     if (previousDocument === undefined) delete globalThis.document
     else globalThis.document = previousDocument
   }
@@ -214,6 +226,8 @@ test('Trans treats prototype names as unknown tags', async () => {
 
 test('the router guard honours as-needed', () => {
   const previous = globalThis.navigator
+  const previousWindow = globalThis.window
+  globalThis.window = {}
   Object.defineProperty(globalThis, 'navigator', {
     value: { languages: ['en'], language: 'en' },
     configurable: true,
@@ -230,6 +244,38 @@ test('the router guard honours as-needed', () => {
     assert.deepEqual(router.guard({ path: '/en/home', params: {} }), { path: '/home' })
     assert.equal(router.guard({ path: '/home', params: {} }), undefined)
     assert.equal(router.guard({ path: '/zh/home', params: { locale: 'zh' } }), undefined)
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { value: previous, configurable: true })
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+  }
+})
+
+test('the router guard is client-only', () => {
+  // No `window`: the server never registers the guard, so an unprefixed path
+  // renders instead of redirecting (the middleware owns server redirects,
+  // and a static `/` shell must survive prerendering).
+  assert.equal(globalThis.window, undefined)
+  let registered = 0
+  const router = { beforeEach() { registered++ } }
+  const app = { provide() {}, config: { globalProperties: {} } }
+  createI18nPlugin(i18n, { locale: 'en', router }).install(app)
+  assert.equal(registered, 0)
+})
+
+test('detect ignores the ambient navigator without a window', () => {
+  // Node 21+ has a navigator with the server OS locale: without `window`
+  // it must not leak into detection.
+  assert.equal(globalThis.window, undefined)
+  const previous = globalThis.navigator
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { languages: ['zh-CN'], language: 'zh-CN' },
+    configurable: true,
+  })
+  try {
+    const app = createApp({})
+    app.use(createI18nPlugin(i18n, { detect: true }))
+    assert.equal(app.runWithContext(() => useI18n()).locale.value, 'en')
   } finally {
     Object.defineProperty(globalThis, 'navigator', { value: previous, configurable: true })
   }

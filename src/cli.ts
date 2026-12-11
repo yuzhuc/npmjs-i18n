@@ -838,6 +838,7 @@ function nuxtGuideParts(render: Render, lang: ReadmeLang): GuideParts {
       ? [
           'Validate every `[language]` page: `definePageMeta({ validate: (route) => i18n.hasLocale(String(route.params.language)) })`.',
           'Let the URL win for `/[language]/...`; the plugin only seeds pages that carry no locale.',
+          'Once `config.ts` grows `localeParam` and `landingPath`, pass both to `createNuxtI18nPlugin`, so the guard and the middleware agree.',
           'List every page route in the sitemap, without locale prefixes.',
           'Read the origin from `useRuntimeConfig(event).public.siteUrl` through `getBaseUrl`; set `NUXT_PUBLIC_SITE_URL` in production.',
           'Give the error page a full load back: the error state must be cleared, not routed around.',
@@ -845,6 +846,7 @@ function nuxtGuideParts(render: Render, lang: ReadmeLang): GuideParts {
       : [
           '每个 `[language]` 页面都校验：`definePageMeta({ validate: (route) => i18n.hasLocale(String(route.params.language)) })`。',
           '`/[language]/...` 以 URL 为准；插件只给没带语言的页面定初始值。',
+          'config.ts 长出 `localeParam` 和 `landingPath` 后，都传给 `createNuxtI18nPlugin`，让守卫和中间件对齐。',
           'sitemap 里列全每个页面路由，不带语言前缀。',
           '域名从 `useRuntimeConfig(event).public.siteUrl` 经 `getBaseUrl` 读；生产设 `NUXT_PUBLIC_SITE_URL`。',
           '错误页整页加载回去：错误状态必须清掉，不能绕过去。',
