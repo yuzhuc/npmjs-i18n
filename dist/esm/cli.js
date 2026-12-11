@@ -14,7 +14,7 @@ function usage() {
         '       yuc-i18n pseudo [dir] [--default <locale>] [--locale <code>] [--write]',
         '       yuc-i18n keys [dir] [--source <dir>] [--default <locale>]',
         '',
-        '  init     scaffold config.ts, index.ts, READMEs, config guides and empty dictionaries',
+        '  init     scaffold config.ts, index.ts, READMEs, config guides, empty dictionaries and .gitignore',
         '  check    report missing keys and placeholder drift (exit 1 on problems)',
         '  sync     fill missing keys from the default locale (preview unless --write)',
         '  pseudo   scaffold an accented pseudo locale for screenshot passes',
@@ -78,6 +78,7 @@ function indexTs(framework) {
     return [...INDEX_BASE, '', ...INDEX_EXTRA[framework], ''].join('\n');
 }
 const EMPTY_DICT = '{}\n';
+const GITIGNORE = '# yuc-i18n --force backups\n/.backup/\n';
 const README_GROUPS = {
     config: {
         source: './config.js',
@@ -1360,6 +1361,7 @@ async function init(args) {
     const dir = resolve(dirArg ?? (isNuxtAppLayout() ? join('app', 'i18n') : isSrcLayout() ? join('src', 'i18n') : 'i18n'));
     console.log('scaffolding for ' + framework + (render === undefined ? '' : ' (' + render + ')'));
     const plans = [
+        { file: join(dir, '.gitignore'), content: GITIGNORE, keep: true },
         { file: join(dir, 'config.ts'), content: CONFIG_TS },
         { file: join(dir, 'index.ts'), content: indexTs(framework) },
         { file: join(dir, 'README.md'), content: readmeMd(framework, 'en', render) },
