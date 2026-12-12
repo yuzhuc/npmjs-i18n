@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.6
+- 文档：README（中英）补 JSON 限定——JSON 字典只校验 `key`，占位符编译校验要 `.ts` 字典 + `as const`（TS 把 JSON 字符串拓宽成 `string`）
+- 类型测试：`tsconfig.types.json` 开 `resolveJsonModule`，新增 `types/json.ts` 锁定“JSON 查 key 不查占位符”（附 `dict.en/zh.json` 夹具）
+
 ## 0.6.5
 - CLI：`init` 多生成 `i18n/.gitignore`（忽略 `.backup/`，不用再动项目根目录的忽略规则；标为用户内容，`--force` 也不覆盖）
 - CLI：README 文件树同步（八→九个文件）；补一条 `.gitignore` 生成与永不覆盖的测试

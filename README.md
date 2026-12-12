@@ -9,6 +9,8 @@
 - 路由协商、重定向、cookie 偏好、SEO（hreflang / sitemap / robots / JSON-LD）都在包里
 - 渲染模式齐全：SSG / ISR / PPR / SSR / CSR，React、Next、Vue 3、Nuxt 3 都有对应封装
 
+JSON 字典只校验 `key` 不校验占位符；换成 `.ts` 字典 + `as const` 可在编译期校验占位符。
+
 ```sh
 npm i @yuzhuc/i18n
 ```
@@ -153,6 +155,8 @@ const t = useTranslations(i18n, 'home')  // 命名空间相对 key
 ```
 
 ## 类型安全
+
+> JSON 字典只保证 `key` 的类型：下面 `values` 的报错示例要 `.ts` 字典 + `as const` 才成立。
 
 ```ts
 // key 来自默认语言的字典

@@ -9,6 +9,8 @@ One core, many entry points: **compile-time type safety, zero runtime dependenci
 - Negotiation, redirects, cookie preference, and SEO (hreflang / sitemap / robots / JSON-LD) are all in the box
 - Every render mode: SSG / ISR / PPR / SSR / CSR, with bindings for React, Next, Vue 3, and Nuxt 3
 
+JSON dictionaries check `key` only, not placeholders; switch to `.ts` dictionaries with `as const` for compile-time placeholder checks.
+
 ```sh
 npm i @yuzhuc/i18n
 ```
@@ -153,6 +155,8 @@ const t = useTranslations(i18n, 'home')  // namespace-relative keys
 ```
 
 ## Type safety
+
+> JSON dictionaries only type `key`: the `values` errors below need `.ts` dictionaries with `as const`.
 
 ```ts
 // keys come from the default locale dictionary

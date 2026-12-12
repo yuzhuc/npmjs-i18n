@@ -1,0 +1,6 @@
+{
+  "home": {
+    "title": "欢迎"
+  },
+  "greeting": "你好 {name}"
+}
